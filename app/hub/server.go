@@ -382,10 +382,19 @@ func (s *hubServer) ListTargets(ctx context.Context, _ *pb.ListTargetsRequest) (
 	// MCP) can bypass it by asking differently. Enrollment and unauthenticated
 	// callers keep the fleet inventory contract. On a fleet without isolation,
 	// session visibility remains shared.
-	if s.fleetIsolationActive() {
+	isolated := targetsIncludeIsolatingRuntime(targets)
+	if isolated {
 		targets = filterTargetsBySessionAccess(targets, actor, true)
 	}
-	return &pb.ListTargetsResponse{Targets: targets}, nil
+	automatic := false
+	if actor != nil && s.principalPlacementEnabled(targets) {
+		p, lookupErr := s.principals.Get(actor.ActorPrincipalID)
+		if lookupErr != nil {
+			return nil, status.Error(codes.FailedPrecondition, lookupErr.Error())
+		}
+		automatic = p.Kind == principal.KindHuman || p.EnvironmentTargetID != ""
+	}
+	return &pb.ListTargetsResponse{Targets: targets, AutomaticSessionPlacement: automatic}, nil
 }
 
 func (s *hubServer) MaterializeCredential(ctx context.Context, req *pb.MaterializeCredentialRequest) (*pb.MaterializeCredentialResponse, error) {
@@ -948,6 +957,17 @@ func feishuBindingToPB(b bridge.Binding) *pb.FeishuBinding {
 	}
 }
 
+func (s *hubServer) principalPlacementEnabled(targets []*pb.Target) bool {
+	if targetsIncludeIsolatingRuntime(targets) {
+		return true
+	}
+	if s.isolationConfig != nil {
+		cfg, err := s.isolationConfig()
+		return err == nil && cfg.Enabled
+	}
+	return false
+}
+
 func (s *hubServer) Run(ctx context.Context, req *pb.AmuxdRunRequest) (*pb.RunResponse, error) {
 	if agentprofile.IsManagedEvaluationProfileRef(req.GetAgentProfile()) ||
 		(req.GetProfileSpec() != nil && agentprofile.IsManagedEvaluationProfileRef(req.GetProfileSpec().GetRef())) {
@@ -971,11 +991,22 @@ func (s *hubServer) Run(ctx context.Context, req *pb.AmuxdRunRequest) (*pb.RunRe
 		return nil, status.Errorf(codes.PermissionDenied, "resolve execution identity: %v", identityResult.Decision.Err)
 	}
 	identity := identityResult.Identity
+	targetID := req.TargetId
 	if identity.Identified() {
-		if p, err := s.principals.Get(identity.EffectivePrincipalID); err == nil &&
-			p.EnvironmentTargetID != "" && p.EnvironmentTargetID != req.TargetId {
-			return nil, status.Errorf(codes.FailedPrecondition,
-				"principal environment is fixed to target %s", p.EnvironmentTargetID)
+		p, err := s.principals.Get(identity.EffectivePrincipalID)
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+		targets := s.currentTargets()
+		if p.Kind == principal.KindHuman && s.principalPlacementEnabled(targets) {
+			targetID, err = principalSessionTarget(s.principals, p.ID, req.TargetId, req.AgentType, req.TargetId != "", targets)
+			if err != nil {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
+		} else if targetID == "" && p.EnvironmentTargetID != "" {
+			targetID = p.EnvironmentTargetID
+		} else if p.EnvironmentTargetID != "" && p.EnvironmentTargetID != targetID {
+			return nil, status.Errorf(codes.FailedPrecondition, "principal environment is fixed to target %s", p.EnvironmentTargetID)
 		}
 	}
 	launchID := "launch-" + uuid.NewString()
@@ -999,9 +1030,16 @@ func (s *hubServer) Run(ctx context.Context, req *pb.AmuxdRunRequest) (*pb.RunRe
 	if config.SupportsAgentExecutable(payload.AgentType) {
 		payload.AgentExecutable = config.GetAgentExecutable(payload.AgentType)
 	}
+	if req.TargetId == "" && payload.WorkspaceSource == "cli" && payload.WorkspaceScope == "" {
+		payload.WorkspaceScope = targetID
+	}
 	payload.AgentActorToken, payload.AgentActorTokenExpiresAt = s.issueAgentActorToken(
-		identity, sessionAgentCredentialSubject(req.TargetId, req.Name))
-	return routeUnary[pb.RunRequest, pb.RunResponse](s, ctx, req.TargetId, "Run", payload)
+		identity, sessionAgentCredentialSubject(targetID, req.Name))
+	resp, err := routeUnary[pb.RunRequest, pb.RunResponse](s, ctx, targetID, "Run", payload)
+	if err == nil {
+		resp.TargetId = targetID
+	}
+	return resp, err
 }
 
 func authenticatedActor(ctx context.Context, store *principal.Store) (*principal.ActorContext, error) {
@@ -1317,24 +1355,24 @@ func scheduleItemFromTask(t schedule.Task, runs []schedule.Execution) *pb.Schedu
 		scheduleType = schedule.ScheduleTypeSessionPrompt
 	}
 	item := &pb.ScheduleItem{
-		Id:           t.ID,
-		Name:         t.Name,
-		ScheduleType: scheduleType,
-		TargetId:     t.TargetID,
-		TargetName:   t.TargetName,
-		SessionName:  t.SessionName,
-		Spec:         t.Spec,
-		Kind:         t.Kind,
+		Id:             t.ID,
+		Name:           t.Name,
+		ScheduleType:   scheduleType,
+		TargetId:       t.TargetID,
+		TargetName:     t.TargetName,
+		SessionName:    t.SessionName,
+		Spec:           t.Spec,
+		Kind:           t.Kind,
 		Timezone:       t.Timezone,
 		State:          t.LifecycleState(),
 		DeliveryTarget: t.DeliveryTarget,
 		DeliveryPolicy: t.DeliveryPolicy,
 		CreatedAt:      t.CreatedAt,
 		RunMode:        t.RunMode,
-		Prompt:       t.Prompt,
-		TaskSpecJson: append([]byte(nil), t.TaskSpecJson...),
-		Enabled:      t.Enabled,
-		LastStatus:   t.LastStatus,
+		Prompt:         t.Prompt,
+		TaskSpecJson:   append([]byte(nil), t.TaskSpecJson...),
+		Enabled:        t.Enabled,
+		LastStatus:     t.LastStatus,
 	}
 	if t.NextRunAt != nil {
 		item.NextRunAt = *t.NextRunAt
@@ -1350,14 +1388,14 @@ func scheduleItemFromTask(t schedule.Task, runs []schedule.Execution) *pb.Schedu
 				firedAt = r.ScheduledAt
 			}
 			item.Runs = append(item.Runs, &pb.ScheduleRun{
-				Id:            r.ID,
-				ScheduleId:    r.ScheduleID,
-				FiredAt:       firedAt,
-				TaskId:        r.TaskID,
-				Status:        r.Status,
-				ScheduledAt:   r.ScheduledAt,
-				StartedAt:     r.StartedAt,
-				FinishedAt:    r.FinishedAt,
+				Id:             r.ID,
+				ScheduleId:     r.ScheduleID,
+				FiredAt:        firedAt,
+				TaskId:         r.TaskID,
+				Status:         r.Status,
+				ScheduledAt:    r.ScheduledAt,
+				StartedAt:      r.StartedAt,
+				FinishedAt:     r.FinishedAt,
 				SessionId:      r.SessionID,
 				SessionName:    r.SessionName,
 				TurnId:         r.TurnID,

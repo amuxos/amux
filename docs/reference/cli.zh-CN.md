@@ -2015,7 +2015,7 @@ amux session run <agent-profile|agent-type> [-- <agent-args>...] [flags]
 | `-h, --help` | `bool` | `false` | run 帮助 |
 | `--model` | `string` | `""` | 覆盖此 Session 的 Agent Profile 模型 |
 | `-n, --name` | `string` | `""` | Session 名称（必填） |
-| `--on` | `string` | `""` | 运行目标（默认 local） |
+| `--on` | `string` | `""` | 运行目标（隔离用户默认使用已分配的 Runtime） |
 | `--ref` | `string` | `""` | 物化 --repo 后检出的 Git ref |
 | `--repo` | `string` | `""` | 物化到 ./repo 的远端 Git 仓库 URL |
 | `--run-as` | `string` | `""` | 以已注册的 Principal 别名运行（由 amuxd 解析） |

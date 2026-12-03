@@ -336,7 +336,7 @@ func setConfigValueLocale(cfg cliConfigFile, key, raw string, locale i18n.Locale
 	if key == config.TurnViewerBaseURLKey && !config.ValidTurnViewerBaseURL(raw) {
 		return commandValidationError(fmt.Errorf("%s", commandCatalog.Format(locale, "config.turn_viewer.invalid_url")))
 	}
-	if key == "runtime.auto_start" ||
+	if key == "hub.remote" || key == "runtime.auto_start" ||
 		key == "bridge.feishu.prompt.shared_thread_enabled" ||
 		key == "bridge.feishu.prompt.topic_root_enabled" ||
 		key == "bridge.feishu.document_comments.enabled" ||

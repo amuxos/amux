@@ -301,3 +301,32 @@ func TestServeRejectsUnauthorizedRegister(t *testing.T) {
 		t.Fatal("denied runtime should not be registered")
 	}
 }
+
+func TestDisconnectOfSupersededTunnelKeepsNewRegistration(t *testing.T) {
+	h := NewHub()
+	connect := func(name string) (*fakeTunnelStream, <-chan error) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		stream := &fakeTunnelStream{ctx: ctx, in: make(chan *pb.TunnelMsg, 2), out: make(chan *pb.TunnelMsg, 2)}
+		done := make(chan error, 1)
+		go func() { done <- h.Serve(stream) }()
+		stream.in <- &pb.TunnelMsg{Kind: "register", Payload: mustMarshal(t, &pb.RegisterPayload{TargetId: "worker", TargetName: name})}
+		waitFor(t, func() bool { ts := h.ListTargets(); return len(ts) == 1 && ts[0].Name == name })
+		return stream, done
+	}
+	old, oldDone := connect("first")
+	next, nextDone := connect("reconnected")
+	close(old.in)
+	<-oldDone
+	if ts := h.ListTargets(); len(ts) != 1 || ts[0].Name != "reconnected" {
+		t.Fatalf("replacement registration lost: %v", ts)
+	}
+	if _, ok := h.Registry().Get("worker"); !ok {
+		t.Fatal("replacement missing from scheduler registry")
+	}
+	close(next.in)
+	<-nextDone
+	if len(h.ListTargets()) != 0 {
+		t.Fatal("disconnected replacement still registered")
+	}
+}

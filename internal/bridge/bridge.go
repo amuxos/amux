@@ -211,6 +211,11 @@ type LaunchIdentity struct {
 	ActorTokenExpiresAt int64
 }
 
+// SetIsolatedTargetResolver installs the Hub placement policy for per-user topics.
+func (b *Bridge) SetIsolatedTargetResolver(fn func(openID, targetID, agent string, explicit bool) (string, error)) {
+	b.resolveIsolatedTarget = fn
+}
+
 // SetExecutionIdentityResolver enables identified Feishu launches without
 // coupling the bridge to the amuxd principal registry implementation.
 func (b *Bridge) SetExecutionIdentityResolver(fn func(openID, executionRef, targetID string, shared bool) (LaunchIdentity, error)) {
@@ -582,7 +587,11 @@ func FetchBotIdentityWithCredentials(ctx context.Context, appID, appSecret strin
 func (b *Bridge) newEventDispatcher() *dispatcher.EventDispatcher {
 	disp := dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(func(ctx context.Context, event *larkim.P2MessageReceiveV1) error {
-			return b.handleMessage(ctx, event)
+			err := b.handleMessage(ctx, event)
+			if err != nil && event != nil && event.Event != nil && event.Event.Message != nil {
+				log.Warn().Err(err).Str("message_id", stringPtr(event.Event.Message.MessageId)).Msg("bridge: message handling failed")
+			}
+			return err
 		}).
 		// Feishu echoes reactions written by the app even when the application
 		// did not subscribe to reaction events. Acknowledge that delivery so the

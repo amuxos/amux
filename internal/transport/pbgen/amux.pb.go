@@ -2619,7 +2619,9 @@ type RunResponse struct {
 	Session *Session               `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	// Non-fatal findings from this launch (e.g. an expired provider credential).
 	// Callers surface them to the user; they never mean the launch failed.
-	Warnings      []string `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Warnings []string `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	// Set by the Hub after routing a Session launch.
+	TargetId      string `protobuf:"bytes,3,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2666,6 +2668,13 @@ func (x *RunResponse) GetWarnings() []string {
 		return x.Warnings
 	}
 	return nil
+}
+
+func (x *RunResponse) GetTargetId() string {
+	if x != nil {
+		return x.TargetId
+	}
+	return ""
 }
 
 type MaterializeCredentialRequest struct {
@@ -7166,10 +7175,12 @@ func (*ListTargetsRequest) Descriptor() ([]byte, []int) {
 }
 
 type ListTargetsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Targets       []*Target              `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Targets []*Target              `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	// The enrolled caller can omit the Session target for principal placement.
+	AutomaticSessionPlacement bool `protobuf:"varint,2,opt,name=automatic_session_placement,json=automaticSessionPlacement,proto3" json:"automatic_session_placement,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *ListTargetsResponse) Reset() {
@@ -7207,6 +7218,13 @@ func (x *ListTargetsResponse) GetTargets() []*Target {
 		return x.Targets
 	}
 	return nil
+}
+
+func (x *ListTargetsResponse) GetAutomaticSessionPlacement() bool {
+	if x != nil {
+		return x.AutomaticSessionPlacement
+	}
+	return false
 }
 
 type FeishuStatusRequest struct {
@@ -17485,10 +17503,11 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\x11agent_actor_token\x18\x11 \x01(\tR\x0fagentActorToken\x12>\n" +
 	"\x1cagent_actor_token_expires_at\x18\x12 \x01(\x03R\x18agentActorTokenExpiresAt\x12/\n" +
 	"\x13system_instructions\x18\x13 \x01(\tR\x12systemInstructions\x12)\n" +
-	"\x10agent_executable\x18\x14 \x01(\tR\x0fagentExecutable\"U\n" +
+	"\x10agent_executable\x18\x14 \x01(\tR\x0fagentExecutable\"r\n" +
 	"\vRunResponse\x12*\n" +
 	"\asession\x18\x01 \x01(\v2\x10.amux.v1.SessionR\asession\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"t\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\x12\x1b\n" +
+	"\ttarget_id\x18\x03 \x01(\tR\btargetId\"t\n" +
 	"\x1cMaterializeCredentialRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\x12\x1d\n" +
 	"\n" +
@@ -17873,9 +17892,10 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\x0eReleaseRequest\x12%\n" +
 	"\x0ereservation_id\x18\x01 \x01(\tR\rreservationId\"\x11\n" +
 	"\x0fReleaseResponse\"\x14\n" +
-	"\x12ListTargetsRequest\"@\n" +
+	"\x12ListTargetsRequest\"\x80\x01\n" +
 	"\x13ListTargetsResponse\x12)\n" +
-	"\atargets\x18\x01 \x03(\v2\x0f.amux.v1.TargetR\atargets\"/\n" +
+	"\atargets\x18\x01 \x03(\v2\x0f.amux.v1.TargetR\atargets\x12>\n" +
+	"\x1bautomatic_session_placement\x18\x02 \x01(\bR\x19automaticSessionPlacement\"/\n" +
 	"\x13FeishuStatusRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\"\xe5\x02\n" +
 	"\x14FeishuStatusResponse\x12\x18\n" +

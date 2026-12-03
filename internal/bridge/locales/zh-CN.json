@@ -1,4 +1,7 @@
 {
+  "session.placement.unavailable": {
+    "other": "无法将此隔离会话分配到执行节点（%s）。"
+  },
   "workspace.topic": {
     "other": "查看活动话题"
   },

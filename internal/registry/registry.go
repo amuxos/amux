@@ -129,6 +129,8 @@ type ScheduleRequest struct {
 	// principals with a durable environment_target_id use this field so their
 	// HOME/workspace cannot silently move to a different host.
 	RequiredTargetID string
+	// RequirePrincipalIsolation restricts admission to workers with a ready DAC helper.
+	RequirePrincipalIsolation bool
 	// RepoCacheKey, when set, biases ordering toward runtimes whose
 	// "repo_cache" label matches (affinity to a warm repo cache).
 	RepoCacheKey string
@@ -152,6 +154,9 @@ func (r *Registry) passes(req ScheduleRequest, snap *AgentRuntime) bool {
 		return false
 	}
 	if req.RequiredTargetID != "" && snap.TargetID != req.RequiredTargetID {
+		return false
+	}
+	if req.RequirePrincipalIsolation && (snap.Caps.IsolationHelperProtocol == "" || snap.Caps.IsolationDegradedReason != "" || !snap.SupportsIsolation("linux-dac")) {
 		return false
 	}
 	if !snap.SupportsAgent(req.AgentType) {

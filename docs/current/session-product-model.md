@@ -66,6 +66,10 @@ UI's use of “task” for ongoing work does not establish a TaskRun record. A T
 records its child Session and exact accepted child Turn; an Agent Instance can
 span multiple TaskRuns with distinct task IDs.
 
+In per-user isolation, the Hub records a human principal’s execution Runtime on first placement. New topics and enrolled CLI sessions reuse it across reconnects and Hub restarts. An existing fixed target or a unique Runtime already holding the principal’s isolated sessions takes precedence. An unavailable home Runtime prevents a new launch until it returns. An explicit target must agree with that assignment.
+
+During an upgrade, connect all previous workers before accepting new launches. If a previously authorized user has no recorded assignment and no visible isolated session, placement waits for evidence of their original environment. Conflicting legacy environments require operator reconciliation.
+
 ## Feishu binding scopes
 
 | Binding | Reuse rule | Boundary |

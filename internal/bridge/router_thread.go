@@ -314,17 +314,20 @@ func (b *Bridge) runFeishuSession(ctx context.Context, rootMsgID, chatID, messag
 	defer cancel()
 	res, err = b.sessionStarter.Start(runCtx, sessionlaunch.StartRequest{TargetID: targetID, Name: sessionName, Launch: launch, Workspace: sessionlaunch.WorkspaceRequest{Cwd: cwd, Source: "feishu", Scope: b.feishuWorkspaceScope(chatID, messageAuthorOpenID)}, IdleTimeoutSeconds: idleTimeout, ExecutionIdentity: identity.Identity, LaunchID: identity.LaunchID, AgentActorToken: identity.ActorToken, AgentActorTokenExpiresAt: identity.ActorTokenExpiresAt, SystemInstructions: b.sessionStartInstructions()})
 	if err != nil {
-		principalID := ""
-		if identity.Identity != nil {
-			principalID = strings.TrimSpace(identity.Identity.EffectivePrincipalId)
+		// A lost Run response can follow a successful launch. Only adopt the
+		// exact launch that this request issued, on its original worker.
+		var startErr *sessionlaunch.StartError
+		if identity.LaunchID != "" && errors.As(err, &startErr) && (startErr.Kind == sessionlaunch.ErrorRoute || startErr.Kind == sessionlaunch.ErrorInvalidResponse) {
+			sess, lookupErr := b.groupWatchSession(ctx, targetID, sessionName)
+			if lookupErr == nil && sess != nil && sess.LaunchId == identity.LaunchID && sess.GetExecutionIdentity().GetEffectivePrincipalId() == identity.Identity.GetEffectivePrincipalId() {
+				return sessionlaunch.SessionRef{TargetID: targetID, Name: sess.Name, AgentProfile: sess.AgentProfile, AgentType: sess.AgentType, EffectiveModel: sess.EffectiveModel}, true, nil
+			}
 		}
-		return res, false, b.notifyThread(ctx, rootMsgID, feishuSessionStartFailureNotice(err, principalID))
+		return res, false, b.notifyThread(ctx, rootMsgID, feishuSessionStartFailureNotice(err, identity.Identity.GetEffectivePrincipalId()))
 	}
-	for _, warning := range // runFeishuSession delegates ordinary session creation to the shared starter.
-	// Feishu-specific deadline and failure presentation remain at this boundary.
-	res.Warnings {
+	for _, warning := range res.Warnings {
 		if err := b.notifyThread(ctx, rootMsgID, "⚠️ "+warning); err != nil {
-			return res, false, err
+			log.Warn().Err(err).Str("session", res.Name).Msg("bridge: could not deliver session launch warning")
 		}
 	}
 	return res, true, nil
@@ -397,6 +400,7 @@ func (b *Bridge) runAndBindThread(ctx context.Context, chatID, rootMsgID, openID
 		return err
 	}
 	ctx = withGroupLaunchPolicy(ctx, policy.settings, policy.isolationRequired, false)
+	explicitTarget := req.Target != ""
 	runtimeRef, reasoningEffort := "", ""
 	if group := policy.settings; group != nil {
 		if req.Target == "" {
@@ -413,7 +417,11 @@ func (b *Bridge) runAndBindThread(ctx context.Context, chatID, rootMsgID, openID
 		}
 		runtimeRef, reasoningEffort = group.DefaultRuntimeRef, group.DefaultReasoningEffort
 	}
-	target, targetErr := b.resolveRunTarget(req.Target)
+	launch, agentErr := resolveBridgeAgentLaunchWithSelection(req.AgentRef, req.ExtraArgs, runtimeRef, req.Model, reasoningEffort)
+	if agentErr != nil {
+		return b.notifyThread(ctx, rootMsgID, agentErr.Error())
+	}
+	target, targetErr := b.resolveTopicTarget(openID, req.Target, launch.AgentType, policy.isolationRequired, explicitTarget)
 	if targetErr != "" {
 		return b.notifyThread(ctx, rootMsgID, targetErr)
 	}
@@ -421,10 +429,6 @@ func (b *Bridge) runAndBindThread(ctx context.Context, chatID, rootMsgID, openID
 		return err
 	} else if existing != nil && existing.RootMsgID != rootMsgID {
 		return b.notifyThread(ctx, rootMsgID, fmt.Sprintf("session 已绑定到另一个话题: %s/%s", target.Name, req.Name))
-	}
-	launch, agentErr := resolveBridgeAgentLaunchWithSelection(req.AgentRef, req.ExtraArgs, runtimeRef, req.Model, reasoningEffort)
-	if agentErr != nil {
-		return b.notifyThread(ctx, rootMsgID, agentErr.Error())
 	}
 	ws, err := b.currentWorkspace(chatID)
 	if err != nil {
@@ -501,7 +505,62 @@ func (b *Bridge) runAndBindNaturalEntryWithOptions(ctx context.Context, chatID, 
 		return err
 	}
 	ws = groupSettingsWorkspace(ws, policy.settings)
-	target, targetErr := b.resolveRunTarget(ws.DefaultTarget)
+	state, err := b.currentBotProfileState()
+	if err != nil {
+		return err
+	}
+	agentRef := strings.TrimSpace(state.DefaultAgent)
+	if agentRef == "" {
+		agentRef = agentprofile.DefaultProfileRef
+	}
+	modelRef := strings.TrimSpace(ws.DefaultModel)
+	runtimeRef := strings.TrimSpace(state.DefaultRuntimeRef)
+	reasoningEffort := strings.TrimSpace(state.DefaultReasoningEffort)
+	if runtimeRef != "" {
+		modelRef = strings.TrimSpace(state.DefaultModelRef)
+	} else if modelRef == "" {
+		modelRef = strings.TrimSpace(state.DefaultModelRef)
+	}
+	if policy.settings != nil {
+		agentRef, err = b.groupSettingsAgent(policy.settings)
+		if err != nil {
+			return err
+		}
+		runtimeRef = policy.settings.DefaultRuntimeRef
+		modelRef = policy.settings.DefaultModelRef
+		reasoningEffort = policy.settings.DefaultReasoningEffort
+	}
+	if opts.source == routeInputSourceGroupWatch {
+		if err := validateGroupWatchExecution(opts.agentProfileRef, opts.runtimeRef, opts.modelRef, opts.reasoningEffort); err != nil {
+			return b.notifyThread(ctx, rootMsgID, err.Error())
+		}
+		if strings.TrimSpace(opts.agentProfileRef) != "" {
+			agentRef = strings.TrimSpace(opts.agentProfileRef)
+			modelRef = strings.TrimSpace(opts.modelRef)
+			if strings.TrimSpace(opts.runtimeRef) != "" {
+				runtimeRef = strings.TrimSpace(opts.runtimeRef)
+				reasoningEffort = strings.TrimSpace(opts.reasoningEffort)
+			} else {
+				// Compatibility for existing capability overrides created before
+				// runtime and reasoning became independent execution choices.
+				runtimeRef = ""
+				reasoningEffort = ""
+			}
+		}
+	}
+	launch, agentErr := resolveBridgeAgentLaunchWithSelection(agentRef, ws.DefaultArgs,
+		runtimeRef, modelRef, reasoningEffort)
+	if agentErr != nil {
+		return b.notifyThread(ctx, rootMsgID, agentErr.Error())
+	}
+	executionActorOpenID := openID
+	if opts.source == routeInputSourceGroupWatch {
+		executionActorOpenID = strings.TrimSpace(opts.executionActorOpenID)
+		if executionActorOpenID == "" && b.resolveExecutionIdentity != nil {
+			return b.notifyThread(ctx, rootMsgID, b.groupWatchOwnerUnavailableText())
+		}
+	}
+	target, targetErr := b.resolveTopicTarget(executionActorOpenID, ws.DefaultTarget, launch.AgentType, policy.isolationRequired, false)
 	if targetErr != "" {
 		return b.notifyThread(ctx, rootMsgID, targetErr)
 	}
@@ -574,54 +633,6 @@ func (b *Bridge) runAndBindNaturalEntryWithOptions(ctx context.Context, chatID, 
 		routedText = defaultQuotedMessageRequest()
 	}
 	quoteSuppliesRoot := !mention.AmuxDelegation && quotedPresent && b.topicRootPromptEnabled() && quoteRef.messageID == strings.TrimSpace(rootMsgID)
-	state, err := b.currentBotProfileState()
-	if err != nil {
-		return err
-	}
-	agentRef := strings.TrimSpace(state.DefaultAgent)
-	if agentRef == "" {
-		agentRef = agentprofile.DefaultProfileRef
-	}
-	modelRef := strings.TrimSpace(ws.DefaultModel)
-	runtimeRef := strings.TrimSpace(state.DefaultRuntimeRef)
-	reasoningEffort := strings.TrimSpace(state.DefaultReasoningEffort)
-	if runtimeRef != "" {
-		modelRef = strings.TrimSpace(state.DefaultModelRef)
-	} else if modelRef == "" {
-		modelRef = strings.TrimSpace(state.DefaultModelRef)
-	}
-	if policy.settings != nil {
-		agentRef, err = b.groupSettingsAgent(policy.settings)
-		if err != nil {
-			return err
-		}
-		runtimeRef = policy.settings.DefaultRuntimeRef
-		modelRef = policy.settings.DefaultModelRef
-		reasoningEffort = policy.settings.DefaultReasoningEffort
-	}
-	if opts.source == routeInputSourceGroupWatch {
-		if err := validateGroupWatchExecution(opts.agentProfileRef, opts.runtimeRef, opts.modelRef, opts.reasoningEffort); err != nil {
-			return b.notifyThread(ctx, rootMsgID, err.Error())
-		}
-		if strings.TrimSpace(opts.agentProfileRef) != "" {
-			agentRef = strings.TrimSpace(opts.agentProfileRef)
-			modelRef = strings.TrimSpace(opts.modelRef)
-			if strings.TrimSpace(opts.runtimeRef) != "" {
-				runtimeRef = strings.TrimSpace(opts.runtimeRef)
-				reasoningEffort = strings.TrimSpace(opts.reasoningEffort)
-			} else {
-				// Compatibility for existing capability overrides created before
-				// runtime and reasoning became independent execution choices.
-				runtimeRef = ""
-				reasoningEffort = ""
-			}
-		}
-	}
-	launch, agentErr := resolveBridgeAgentLaunchWithSelection(agentRef, ws.DefaultArgs,
-		runtimeRef, modelRef, reasoningEffort)
-	if agentErr != nil {
-		return b.notifyThread(ctx, rootMsgID, agentErr.Error())
-	}
 	idleTimeout := workspaceLaunchIdleTimeout(ws.IdleTimeoutSeconds, ws.IdleTimeoutInherited)
 	entrySource := ""
 	if opts.source == routeInputSourceGroupWatch {
@@ -644,13 +655,6 @@ func (b *Bridge) runAndBindNaturalEntryWithOptions(ctx context.Context, chatID, 
 		res = sessionlaunch.SessionRef{TargetID: target.ID, Name: recovered.Name, AgentProfile: recovered.AgentProfile, AgentType: recovered.AgentType, EffectiveModel: recovered.EffectiveModel}
 		ok = true
 	} else {
-		executionActorOpenID := openID
-		if opts.source == routeInputSourceGroupWatch {
-			executionActorOpenID = strings.TrimSpace(opts.executionActorOpenID)
-			if executionActorOpenID == "" && b.resolveExecutionIdentity != nil {
-				return b.notifyThread(ctx, rootMsgID, b.groupWatchOwnerUnavailableText())
-			}
-		}
 		res, ok, err = b.runFeishuSession(ctx, rootMsgID, chatID, openID, executionActorOpenID, target.ID, sessionName, cwd, launch, idleTimeout)
 	}
 	if opts.alertDedup != nil {
@@ -847,6 +851,25 @@ func (b *Bridge) enforceWorkspaceTotalQuota(ctx context.Context, rootMsgID, chat
 	}
 	return false, nil
 }
+func (b *Bridge) resolveTopicTarget(openID, ref, agent string, isolated, explicit bool) (resolvedBridgeTarget, string) {
+	if !isolated || b.resolveIsolatedTarget == nil {
+		return b.resolveRunTarget(ref)
+	}
+	var targetID string
+	if ref != "" {
+		target, issue := b.resolveRunTarget(ref)
+		if issue != "" && explicit {
+			return resolvedBridgeTarget{}, issue
+		}
+		targetID = target.ID
+	}
+	id, err := b.resolveIsolatedTarget(openID, targetID, agent, explicit)
+	if err != nil {
+		return resolvedBridgeTarget{}, sessionMessage("placement.unavailable", err).For(b.managementLocale(openID))
+	}
+	return b.resolveRunTarget(id)
+}
+
 func (b *Bridge) resolveRunTarget(ref string) (resolvedBridgeTarget, string) {
 	if strings.TrimSpace(ref) != "" {
 		target, ok := b.resolveTarget(ref)

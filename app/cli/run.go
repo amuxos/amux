@@ -63,7 +63,7 @@ func newRunCmd() *cobra.Command {
 	})
 	cmd.Flags().StringVarP(&name, "name", "n", "", "session name (required)")
 	cmd.Flags().StringArrayVarP(&envVars, "env", "e", nil, "set env var KEY=VAL (repeatable)")
-	cmd.Flags().StringVar(&onTarget, "on", "", "target to run on (default: local)")
+	cmd.Flags().StringVar(&onTarget, "on", "", "target to run on (isolated users default to their assigned runtime)")
 	cmd.Flags().StringVar(&repo, "repo", "", "remote Git repository URL to materialize at ./repo")
 	cmd.Flags().StringVar(&repoRef, "ref", "", "git ref to checkout after materializing --repo")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "working directory on the target runtime")
@@ -208,12 +208,19 @@ func runSession(ctx context.Context, onTarget string, req *pb.RunRequest) (*pb.R
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	implicit := onTarget == ""
 	onTarget = effectiveRunTarget(onTarget)
 	r, err := newRunSessionResolver()
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
+	if implicit && onTarget == "local" && r.automaticRun != nil && actorToken() != "" {
+		result, placed, err := r.automaticRun(ctx, req)
+		if placed || err != nil {
+			return result, err
+		}
+	}
 	target, err := r.ResolveTarget(ctx, onTarget)
 	if err != nil {
 		return nil, err

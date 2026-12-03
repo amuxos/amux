@@ -33,8 +33,9 @@ type targetSessions struct {
 }
 
 type sessionResolver struct {
-	listTargets func(context.Context) ([]targetSessions, error)
-	clients     []sessionClient
+	automaticRun func(context.Context, *pb.RunRequest) (*pb.RunResponse, bool, error)
+	listTargets  func(context.Context) ([]targetSessions, error)
+	clients      []sessionClient
 }
 
 func newSessionResolver() (*sessionResolver, error) {
@@ -45,8 +46,9 @@ func newSessionResolver() (*sessionResolver, error) {
 		return nil, err
 	}
 	return &sessionResolver{
-		listTargets: hub.ListTargets,
-		clients:     []sessionClient{hub},
+		listTargets:  hub.ListTargets,
+		automaticRun: hub.runOnPrincipalTarget,
+		clients:      []sessionClient{hub},
 	}, nil
 }
 

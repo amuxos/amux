@@ -1669,3 +1669,26 @@ func (f *fakeSystemLifecycle) Cancel(_ context.Context, id system.OperationID) (
 	f.cancelIDs = append(f.cancelIDs, id)
 	return f.cancelResult, f.cancelErr
 }
+
+func TestRemoteSetupViaLoopbackForwardPersistsWorkerRole(t *testing.T) {
+	t.Setenv("AMUX_HOME", t.TempDir())
+	opts := initOptions{profile: "remote", hubAddr: "127.0.0.1:17100", noStart: true}
+	if err := runInit(io.Discard, opts); err != nil {
+		t.Fatal(err)
+	}
+	hooks := defaultLegacySystemMutationHooks()
+	manages, err := resolveLegacySystemTopology(hooks)
+	if err != nil || manages {
+		t.Fatalf("remote setup: manageHub=%v err=%v", manages, err)
+	}
+	if mode := legacySystemMode(cliStatusReport{RemoteWorker: true, Hub: serviceReport{Addr: "127.0.0.1:17100"}}); mode != "remote-worker" {
+		t.Fatalf("loopback worker reported %q", mode)
+	}
+	if err := runInit(io.Discard, initOptions{profile: "local", noStart: true}); err != nil {
+		t.Fatal(err)
+	}
+	manages, err = resolveLegacySystemTopology(hooks)
+	if err != nil || !manages {
+		t.Fatalf("local setup: manageHub=%v err=%v", manages, err)
+	}
+}

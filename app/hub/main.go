@@ -148,6 +148,7 @@ func newStartCmd() *cobra.Command {
 			taskRouter.parentNotify = newPersistentParentNotifier(filepath.Join(amuxhome.Dir(), "hub", "parent-notify.json"))
 			taskRouter.resumeParentNotify()
 			taskRouter.isolationGlobalEnv = config.ActiveIsolationGlobalEnv(isolationCfg)
+			taskRouter.placementRequiresIsolation = isolationCfg.Enabled
 			subtaskReader := &bridgeSubtaskReader{router: taskRouter}
 			go newTaskReconciler(hub, taskSched, taskIdx).Run(ctx)
 			if webAddr != "" {
@@ -497,6 +498,15 @@ func tryStartBridges(
 		if principals != nil {
 			bridgeID := bridge.BridgeIdFromAppId(secrets.AppId)
 			b.SetExecutionIdentityResolver(newFeishuLaunchIdentityResolver(principals, bridgeID, profile, identifiedFeishuLaunches))
+			if identifiedFeishuLaunches {
+				b.SetIsolatedTargetResolver(func(openID, requested, agent string, explicit bool) (string, error) {
+					actor, err := resolveFeishuLaunchActor(principals, bridgeID, openID, true)
+					if err != nil {
+						return "", err
+					}
+					return principalSessionTarget(principals, actor.ActorPrincipalID, requested, agent, explicit, hub.ListTargets())
+				})
+			}
 			b.SetFeishuPrincipalResolver(func(openID string) (string, error) {
 				actor, err := resolveFeishuLaunchActor(principals, bridgeID, openID, true)
 				return actor.ActorPrincipalID, err
