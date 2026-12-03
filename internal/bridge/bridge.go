@@ -212,7 +212,7 @@ type LaunchIdentity struct {
 }
 
 // SetIsolatedTargetResolver installs the Hub placement policy for per-user topics.
-func (b *Bridge) SetIsolatedTargetResolver(fn func(openID, targetID, agent string, explicit bool) (string, error)) {
+func (b *Bridge) SetIsolatedTargetResolver(fn func(ctx context.Context, openID, targetID, agent string, explicit bool) (string, error)) {
 	b.resolveIsolatedTarget = fn
 }
 

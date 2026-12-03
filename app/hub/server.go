@@ -768,6 +768,13 @@ func (s *hubServer) currentTargets() []*pb.Target {
 	return s.hub.ListTargets()
 }
 
+func (s *hubServer) listPlacementTargets(ctx context.Context, home string) ([]*pb.Target, error) {
+	if s.listTargets != nil || s.hub == nil {
+		return s.currentTargets(), nil
+	}
+	return s.hub.ListPlacementTargets(ctx, home)
+}
+
 func feishuProfileOrDefault(profile string) string {
 	profile = strings.TrimSpace(profile)
 	if profile == "" {
@@ -999,7 +1006,7 @@ func (s *hubServer) Run(ctx context.Context, req *pb.AmuxdRunRequest) (*pb.RunRe
 		}
 		targets := s.currentTargets()
 		if p.Kind == principal.KindHuman && s.principalPlacementEnabled(targets) {
-			targetID, err = principalSessionTarget(s.principals, p.ID, req.TargetId, req.AgentType, req.TargetId != "", targets)
+			targetID, err = principalSessionTarget(ctx, s.principals, p.ID, req.TargetId, req.AgentType, req.TargetId != "", s.listPlacementTargets)
 			if err != nil {
 				return nil, status.Error(codes.FailedPrecondition, err.Error())
 			}

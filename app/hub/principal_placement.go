@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"slices"
@@ -13,8 +14,12 @@ import (
 
 // principalSessionTarget uses current capabilities for new placements and
 // persists the winner before any worker can provision an account or workspace.
-func principalSessionTarget(store *principal.Store, id, requested, agent string, explicit bool, targets []*pb.Target) (string, error) {
+func principalSessionTarget(ctx context.Context, store *principal.Store, id, requested, agent string, explicit bool, listTargets func(context.Context, string) ([]*pb.Target, error)) (string, error) {
 	p, err := store.Get(id)
+	if err != nil {
+		return "", err
+	}
+	targets, err := listTargets(ctx, p.EnvironmentTargetID)
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +61,7 @@ func principalSessionTarget(store *principal.Store, id, requested, agent string,
 	}
 	if winner != candidate {
 		// Recheck availability, capability and an explicit target against the winner.
-		return principalSessionTarget(store, id, requested, agent, explicit, targets)
+		return principalSessionTarget(ctx, store, id, requested, agent, explicit, listTargets)
 	}
 	return winner, nil
 }
@@ -80,8 +85,5 @@ func existingPrincipalTarget(p principal.Principal, targets []*pb.Target) (strin
 		}
 	}
 
-	if home == "" && p.PreviousEnvironmentPossible {
-		return "", fmt.Errorf("%w: cannot locate previous principal environment; reconnect its runtime", registry.ErrNoMatchingRuntime)
-	}
 	return home, nil
 }
