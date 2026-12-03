@@ -330,3 +330,93 @@ func TestDisconnectOfSupersededTunnelKeepsNewRegistration(t *testing.T) {
 		t.Fatal("disconnected replacement still registered")
 	}
 }
+
+func TestInitialDACInventoryAfterHubRestart(t *testing.T) {
+	h := NewHub()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	connect := func(id string) *fakeTunnelStream {
+		st := &fakeTunnelStream{ctx: ctx, in: make(chan *pb.TunnelMsg, 8), out: make(chan *pb.TunnelMsg, 8)}
+		go func() { _ = h.Serve(st) }()
+		st.in <- &pb.TunnelMsg{Kind: "register", Payload: mustMarshal(t, &pb.RegisterPayload{TargetId: id, Capabilities: &pb.TargetCapabilities{Isolation: []string{"linux-dac"}}})}
+		t.Cleanup(func() { close(st.in) })
+		return st
+	}
+	old := connect("old")
+	waitFor(t, func() bool { return len(h.ListTargets()) == 1 })
+	pinned, err := h.ListPlacementTargets(ctx, "old")
+	if err != nil || len(pinned) != 1 || pinned[0].Id != "old" {
+		t.Fatalf("pinned placement before inventory: %+v, %v", pinned, err)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := h.ListPlacementTargets(canceled, ""); err != context.Canceled {
+		t.Fatalf("unassigned placement before inventory: %v", err)
+	}
+	result := make(chan []*pb.Target, 1)
+	go func() { targets, _ := h.ListPlacementTargets(ctx, ""); result <- targets }()
+	next := connect("new")
+	waitFor(t, func() bool { return len(h.ListTargets()) == 2 })
+	next.in <- &pb.TunnelMsg{Kind: "sessions", Payload: mustMarshal(t, &pb.SessionsPayload{})}
+	old.in <- &pb.TunnelMsg{Kind: "sessions", Payload: mustMarshal(t, &pb.SessionsPayload{Sessions: []*pb.Session{{Id: "legacy", ExecutionIdentity: &pb.ExecutionIdentity{EffectivePrincipalId: "owner", IsolationBackend: "linux-dac"}}}})}
+	select {
+	case targets := <-result:
+		for _, worker := range targets {
+			if worker.Id == "old" && len(worker.Sessions) == 1 && worker.Sessions[0].GetExecutionIdentity().GetEffectivePrincipalId() == "owner" {
+				return
+			}
+		}
+		t.Fatalf("missing legacy DAC inventory: %+v", targets)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestSessionEventCanRouteOnItsOwnTunnel(t *testing.T) {
+	h := NewHub()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	h.SetSessionEventHandler(func(event SessionEvent) { _, err := h.Route(ctx, event.TargetID, "Info", nil); result <- err })
+	st := &fakeTunnelStream{ctx: ctx, in: make(chan *pb.TunnelMsg, 8), out: make(chan *pb.TunnelMsg, 8)}
+	defer close(st.in)
+	go func() { _ = h.Serve(st) }()
+	st.in <- &pb.TunnelMsg{Kind: "register", Payload: mustMarshal(t, &pb.RegisterPayload{TargetId: "worker"})}
+	st.in <- &pb.TunnelMsg{Kind: "sessions", Payload: mustMarshal(t, &pb.SessionsPayload{Sessions: []*pb.Session{{Id: "s"}}})}
+	select {
+	case req := <-st.out:
+		st.in <- &pb.TunnelMsg{Kind: "resp", RequestId: req.RequestId}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestSessionNotificationDoesNotHoldRegistrationLock(t *testing.T) {
+	h := NewHub()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	st := &fakeTunnelStream{ctx: ctx, in: make(chan *pb.TunnelMsg, 8), out: make(chan *pb.TunnelMsg, 8)}
+	defer close(st.in)
+	go func() { _ = h.Serve(st) }()
+	st.in <- &pb.TunnelMsg{Kind: "register", Payload: mustMarshal(t, &pb.RegisterPayload{TargetId: "worker"})}
+	// Pause event processing as soon as the cache update is published.
+	h.evMu.Lock()
+	defer h.evMu.Unlock()
+	st.in <- &pb.TunnelMsg{Kind: "sessions", Payload: mustMarshal(t, &pb.SessionsPayload{Sessions: []*pb.Session{{Id: "s"}}})}
+	waitFor(t, func() bool { targets := h.ListTargets(); return len(targets) == 1 && len(targets[0].Sessions) == 1 })
+	waitFor(t, func() bool {
+		if !h.mu.TryLock() {
+			return false
+		}
+		h.mu.Unlock()
+		return true
+	})
+}

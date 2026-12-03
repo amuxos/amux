@@ -499,12 +499,12 @@ func tryStartBridges(
 			bridgeID := bridge.BridgeIdFromAppId(secrets.AppId)
 			b.SetExecutionIdentityResolver(newFeishuLaunchIdentityResolver(principals, bridgeID, profile, identifiedFeishuLaunches))
 			if identifiedFeishuLaunches {
-				b.SetIsolatedTargetResolver(func(openID, requested, agent string, explicit bool) (string, error) {
+				b.SetIsolatedTargetResolver(func(ctx context.Context, openID, requested, agent string, explicit bool) (string, error) {
 					actor, err := resolveFeishuLaunchActor(principals, bridgeID, openID, true)
 					if err != nil {
 						return "", err
 					}
-					return principalSessionTarget(principals, actor.ActorPrincipalID, requested, agent, explicit, hub.ListTargets())
+					return principalSessionTarget(ctx, principals, actor.ActorPrincipalID, requested, agent, explicit, hub.ListPlacementTargets)
 				})
 			}
 			b.SetFeishuPrincipalResolver(func(openID string) (string, error) {

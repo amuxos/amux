@@ -65,15 +65,14 @@ var (
 )
 
 type Principal struct {
-	PreviousEnvironmentPossible bool              `json:"-"` // pre-affinity authorization history
-	ID                          string            `json:"principal_id"`
-	Kind                        Kind              `json:"kind"`
-	DisplayName                 string            `json:"display_name"`
-	Status                      Status            `json:"status"`
-	EnvironmentTargetID         string            `json:"environment_target_id,omitempty"`
-	Metadata                    map[string]string `json:"metadata,omitempty"`
-	CreatedAt                   time.Time         `json:"created_at"`
-	UpdatedAt                   time.Time         `json:"updated_at"`
+	ID                  string            `json:"principal_id"`
+	Kind                Kind              `json:"kind"`
+	DisplayName         string            `json:"display_name"`
+	Status              Status            `json:"status"`
+	EnvironmentTargetID string            `json:"environment_target_id,omitempty"`
+	Metadata            map[string]string `json:"metadata,omitempty"`
+	CreatedAt           time.Time         `json:"created_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
 }
 
 type Alias struct {

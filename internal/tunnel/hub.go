@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
+	"time"
 
+	"github.com/amuxos/amux/internal/principal"
 	"github.com/amuxos/amux/internal/registry"
 	pb "github.com/amuxos/amux/internal/transport/pbgen"
 	"github.com/google/uuid"
@@ -65,8 +68,8 @@ func (h *Hub) Registry() *registry.Registry { return h.reg }
 func (h *Hub) SetAuthorizer(a *registry.Authorizer) { h.auth = a }
 
 // SetSessionEventHandler registers a callback that is invoked whenever the
-// set of sessions on any target changes. The callback runs in the tunnel's
-// receive goroutine — keep it non-blocking.
+// set of sessions on any target changes. The callback runs asynchronously and can route
+// requests through the same tunnel.
 func (h *Hub) SetSessionEventHandler(fn func(SessionEvent)) {
 	h.evMu.Lock()
 	h.evHandler = fn
@@ -74,14 +77,15 @@ func (h *Hub) SetSessionEventHandler(fn func(SessionEvent)) {
 }
 
 type targetEntry struct {
-	id           string
-	name         string
-	version      string
-	capabilities *registry.Capabilities
-	mu           sync.Mutex
-	sessions     []*pb.Session
-	sendCh       chan *pb.TunnelMsg
-	pending      map[string]*pendingCall
+	id             string
+	name           string
+	version        string
+	capabilities   *registry.Capabilities
+	mu             sync.Mutex
+	sessions       []*pb.Session
+	firstInventory chan struct{} // protected by mu; pending only on a newly connected DAC worker
+	sendCh         chan *pb.TunnelMsg
+	pending        map[string]*pendingCall
 }
 
 type pendingCall struct {
@@ -96,6 +100,10 @@ type pendingCall struct {
 func (h *Hub) ListTargets() []*pb.Target {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.listTargetsLocked()
+}
+
+func (h *Hub) listTargetsLocked() []*pb.Target {
 	out := make([]*pb.Target, 0, len(h.targets))
 	for _, e := range h.targets {
 		e.mu.Lock()
@@ -111,6 +119,49 @@ func (h *Hub) ListTargets() []*pb.Target {
 		out = append(out, sb)
 	}
 	return out
+}
+
+// ListPlacementTargets waits for the initial inventory of connected DAC workers
+// before inferring an unassigned principal's home. A persisted home needs only
+// the normal target snapshot. Registration, RPCs and other readers stay live.
+func (h *Hub) ListPlacementTargets(ctx context.Context, home string) ([]*pb.Target, error) {
+	if home != "" {
+		return h.ListTargets(), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		h.mu.RLock()
+		var pending chan struct{}
+		for _, entry := range h.targets {
+			entry.mu.Lock()
+			pending = entry.firstInventory
+			entry.mu.Unlock()
+			if pending != nil {
+				break
+			}
+		}
+		if pending == nil {
+			targets := h.listTargetsLocked()
+			h.mu.RUnlock()
+			return targets, nil
+		}
+		h.mu.RUnlock()
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// finishInventoryWaitLocked releases placement readers when a worker advertises
+// its sessions or its connection ceases to be authoritative.
+func (e *targetEntry) finishInventoryWaitLocked() {
+	if e.firstInventory != nil {
+		close(e.firstInventory)
+		e.firstInventory = nil
+	}
 }
 
 // RemoveSessions removes named sessions from a target cache immediately after a
@@ -182,7 +233,15 @@ func (h *Hub) Serve(stream pb.Amuxd_TunnelServer) error {
 		pending:      make(map[string]*pendingCall),
 	}
 
+	if slices.Contains(caps.IsolationBackends, principal.BackendLinuxDAC) {
+		entry.firstInventory = make(chan struct{})
+	}
 	h.mu.Lock()
+	if previous := h.targets[entry.id]; previous != nil {
+		previous.mu.Lock()
+		previous.finishInventoryWaitLocked()
+		previous.mu.Unlock()
+	}
 	h.targets[entry.id] = entry
 
 	// Record static capabilities in the registry (no-op caps for Phase 1 runtimes).
@@ -206,6 +265,7 @@ func (h *Hub) Serve(stream pb.Amuxd_TunnelServer) error {
 			}
 		}
 		entry.pending = make(map[string]*pendingCall)
+		entry.finishInventoryWaitLocked()
 		entry.mu.Unlock()
 	}()
 
@@ -241,9 +301,10 @@ func (h *Hub) Serve(stream pb.Amuxd_TunnelServer) error {
 				entry.mu.Lock()
 				prev := entry.sessions
 				entry.sessions = sp.Sessions
+				entry.finishInventoryWaitLocked()
 				entry.mu.Unlock()
-				h.fireSessionEvent(entry.id, entry.name, prev, sp.Sessions)
 				h.mu.RUnlock()
+				h.fireSessionEvent(entry.id, entry.name, prev, sp.Sessions)
 			}
 		case "heartbeat":
 			var hp pb.HeartbeatPayload

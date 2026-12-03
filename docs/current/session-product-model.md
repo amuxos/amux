@@ -68,7 +68,7 @@ span multiple TaskRuns with distinct task IDs.
 
 In per-user isolation, the Hub records a human principal’s execution Runtime on first placement. New topics and enrolled CLI sessions reuse it across reconnects and Hub restarts. An existing fixed target or a unique Runtime already holding the principal’s isolated sessions takes precedence. An unavailable home Runtime prevents a new launch until it returns. An explicit target must agree with that assignment.
 
-During an upgrade, connect all previous workers before accepting new launches. If a previously authorized user has no recorded assignment and no visible isolated session, placement waits for evidence of their original environment. Conflicting legacy environments require operator reconciliation.
+During an upgrade, connect all previous workers before accepting new launches. A recorded assignment remains authoritative across Hub restarts. For an unassigned user, the Hub waits for connected Linux DAC workers to report their initial session lists, then uses any existing DAC session as evidence of the home runtime. Users with only passthrough history can receive a first assignment, including an explicitly selected runtime. Conflicting legacy environments require operator reconciliation.
 
 ## Feishu binding scopes
 

@@ -15,7 +15,7 @@ import (
 // identityPort resolves Feishu launch identities without coupling Bridge to the
 // amuxd principal registry implementation.
 type identityPort struct {
-	resolveIsolatedTarget    func(openID, targetID, agent string, explicit bool) (string, error)
+	resolveIsolatedTarget    func(ctx context.Context, openID, targetID, agent string, explicit bool) (string, error)
 	resolveFeishuPrincipal   func(string) (string, error)
 	resolveExecutionIdentity func(openID, executionRef, targetID string, shared bool) (LaunchIdentity, error)
 }

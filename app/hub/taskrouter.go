@@ -31,6 +31,7 @@ type taskRouterHub interface {
 	Route(ctx context.Context, targetID, method string, payload interface{}) (*pb.TunnelMsg, error)
 	RouteStream(ctx context.Context, targetID, method string, payload interface{}, fn func(*pb.TunnelMsg) error) error
 	ListTargets() []*pb.Target
+	ListPlacementTargets(context.Context, string) ([]*pb.Target, error)
 }
 
 // taskScheduler is the subset of *registry.Scheduler the router needs.
@@ -1564,7 +1565,11 @@ func (r *taskRouter) scheduleRequestFromSpec(ctx context.Context, spec task.Spec
 		req.RequiredTargetID = effective.EnvironmentTargetID
 		if effective.Kind == principal.KindHuman && (r.placementRequiresIsolation || r.fleetIsolationActive()) {
 			req.RequirePrincipalIsolation = true
-			req.RequiredTargetID, err = existingPrincipalTarget(effective, r.hub.ListTargets())
+			targets, err := r.hub.ListPlacementTargets(ctx, effective.EnvironmentTargetID)
+			if err != nil {
+				return registry.ScheduleRequest{}, err
+			}
+			req.RequiredTargetID, err = existingPrincipalTarget(effective, targets)
 			if err != nil {
 				return registry.ScheduleRequest{}, err
 			}

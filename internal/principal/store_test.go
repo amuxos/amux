@@ -293,36 +293,3 @@ func TestEnsureAliasPrincipalKeepsExistingBinding(t *testing.T) {
 		t.Fatalf("got = %+v, want the already bound principal %s", got, existing.ID)
 	}
 }
-
-func TestLegacyEnvironmentHistoryIsCapturedOnlyAtUpgrade(t *testing.T) {
-	s := openTestStore(t)
-	first, err := s.Create(Principal{Kind: KindHuman, DisplayName: "existing"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := s.Create(Principal{Kind: KindHuman, DisplayName: "new"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.recordDecision(ActorContext{ActorPrincipalID: first.ID}, first.ID, "", true, "self"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec("DROP TABLE legacy_environment_owners"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.migrate(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.recordDecision(ActorContext{ActorPrincipalID: second.ID}, second.ID, "", true, "self"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.migrate(); err != nil {
-		t.Fatal(err)
-	}
-	for id, expected := range map[string]bool{first.ID: true, second.ID: false} {
-		p, err := s.Get(id)
-		if err != nil || p.PreviousEnvironmentPossible != expected {
-			t.Fatalf("%s: %+v, %v", id, p, err)
-		}
-	}
-}

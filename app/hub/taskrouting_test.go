@@ -37,6 +37,10 @@ func (h *fakeRouterHub) RouteStream(_ context.Context, targetID, method string, 
 }
 func (h *fakeRouterHub) ListTargets() []*pb.Target { return h.targets }
 
+func (h *fakeRouterHub) ListPlacementTargets(context.Context, string) ([]*pb.Target, error) {
+	return h.targets, nil
+}
+
 func targets(ids ...string) []*pb.Target {
 	out := make([]*pb.Target, 0, len(ids))
 	for _, id := range ids {

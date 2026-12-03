@@ -421,7 +421,7 @@ func (b *Bridge) runAndBindThread(ctx context.Context, chatID, rootMsgID, openID
 	if agentErr != nil {
 		return b.notifyThread(ctx, rootMsgID, agentErr.Error())
 	}
-	target, targetErr := b.resolveTopicTarget(openID, req.Target, launch.AgentType, policy.isolationRequired, explicitTarget)
+	target, targetErr := b.resolveTopicTarget(ctx, openID, req.Target, launch.AgentType, policy.isolationRequired, explicitTarget)
 	if targetErr != "" {
 		return b.notifyThread(ctx, rootMsgID, targetErr)
 	}
@@ -560,7 +560,7 @@ func (b *Bridge) runAndBindNaturalEntryWithOptions(ctx context.Context, chatID, 
 			return b.notifyThread(ctx, rootMsgID, b.groupWatchOwnerUnavailableText())
 		}
 	}
-	target, targetErr := b.resolveTopicTarget(executionActorOpenID, ws.DefaultTarget, launch.AgentType, policy.isolationRequired, false)
+	target, targetErr := b.resolveTopicTarget(ctx, executionActorOpenID, ws.DefaultTarget, launch.AgentType, policy.isolationRequired, false)
 	if targetErr != "" {
 		return b.notifyThread(ctx, rootMsgID, targetErr)
 	}
@@ -851,7 +851,7 @@ func (b *Bridge) enforceWorkspaceTotalQuota(ctx context.Context, rootMsgID, chat
 	}
 	return false, nil
 }
-func (b *Bridge) resolveTopicTarget(openID, ref, agent string, isolated, explicit bool) (resolvedBridgeTarget, string) {
+func (b *Bridge) resolveTopicTarget(ctx context.Context, openID, ref, agent string, isolated, explicit bool) (resolvedBridgeTarget, string) {
 	if !isolated || b.resolveIsolatedTarget == nil {
 		return b.resolveRunTarget(ref)
 	}
@@ -863,7 +863,7 @@ func (b *Bridge) resolveTopicTarget(openID, ref, agent string, isolated, explici
 		}
 		targetID = target.ID
 	}
-	id, err := b.resolveIsolatedTarget(openID, targetID, agent, explicit)
+	id, err := b.resolveIsolatedTarget(ctx, openID, targetID, agent, explicit)
 	if err != nil {
 		return resolvedBridgeTarget{}, sessionMessage("placement.unavailable", err).For(b.managementLocale(openID))
 	}
