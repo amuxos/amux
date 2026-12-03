@@ -27,8 +27,9 @@ func Load(path string) error {
 
 // HubConfig holds connection details for the hub.
 type HubConfig struct {
-	Addr  string // TCP address, e.g. "host:7000"
-	Token string // shared secret (optional)
+	Remote bool   // explicit worker role, including a loopback tunnel
+	Addr   string // TCP address, e.g. "host:7000"
+	Token  string // shared secret (optional)
 }
 
 // RuntimeConfig identifies this runtime.
@@ -295,7 +296,7 @@ const (
 func GetHub() HubConfig {
 	addr := viper.GetString("hub.addr")
 	token := viper.GetString("hub.token")
-	return HubConfig{Addr: addr, Token: token}
+	return HubConfig{Addr: addr, Token: token, Remote: viper.GetBool("hub.remote")}
 }
 
 // HubAuthConfig is the amuxd-side registration auth (the values the hub

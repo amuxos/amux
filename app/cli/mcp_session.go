@@ -70,6 +70,9 @@ func (h *mcpHandler) sessionRun(ctx context.Context, args json.RawMessage) (mcp.
 	}
 	view := sessionRunMCPView(resp)
 	view["target"] = req.Target
+	if resp.GetTargetId() != "" {
+		view["target"] = resp.GetTargetId()
+	}
 	return mcp.Text(toJSON(view)), nil
 }
 func resolveHubRunProfile(ctx context.Context, client pb.AmuxdClient, ref string) (agentprofile.Profile, error) {

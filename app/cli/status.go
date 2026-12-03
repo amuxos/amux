@@ -30,6 +30,7 @@ type cliStatusReport struct {
 
 	Hub           serviceReport
 	HubConfigured bool
+	RemoteWorker  bool
 	HubTargets    targetSummary
 	Tasks         taskSummary
 	Schedules     scheduleSummary
@@ -137,6 +138,7 @@ func collectCLIStatus(ctx context.Context) cliStatusReport {
 	report.RuntimeName = runtimeCfg.Name
 	report.RuntimeAuto = runtimeCfg.AutoStart
 	report.HubConfigured = true
+	report.RemoteWorker = config.GetHub().Remote
 
 	report.Runtime = inspectService(runtimeService(), defaultRuntimeSocketPath(), "")
 	report.Hub = inspectService(hubService(), "", effectiveHubAddr())

@@ -187,6 +187,9 @@ func (b *consoleBackend) consoleExecuteSession(ctx context.Context, action strin
 			return nil, err
 		}
 		resp, err := clientop.SessionRun(ctx, b.hub, req)
+		if resp.GetTargetId() != "" {
+			req.Target = resp.GetTargetId()
+		}
 		return consoleRunResponse(resp, req.Target, err)
 	}
 	var req consoleSessionAction

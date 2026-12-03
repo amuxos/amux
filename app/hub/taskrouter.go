@@ -70,7 +70,8 @@ type taskRouter struct {
 	// isolationGlobalEnv contains only the hub installation's configured shared
 	// launch values. Values never enter ScheduleRequest or routed task specs; the
 	// matching runtime reads its own copy of the same operator configuration.
-	isolationGlobalEnv []string
+	isolationGlobalEnv         []string
+	placementRequiresIsolation bool
 	// parentNotify delivers background-task completion messages to the
 	// parent session (experimental, gated by steer_foreground).
 	parentNotify *parentNotifier
@@ -353,7 +354,7 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 		schedReq.StickyTargetID = r.resolveStickyTarget(spec.AgentInstanceID)
 	}
 
-	placement, err := r.sched.Acquire(schedReq)
+	placement, err := r.acquireTaskPlacement(schedReq, spec.ExecutionIdentity)
 	if err != nil {
 		switch {
 		case errors.Is(err, registry.ErrNoMatchingRuntime):
@@ -1518,6 +1519,27 @@ func (r *taskRouter) filterVisibleInstances(ctx context.Context, insts []*pb.Age
 	return out, nil
 }
 
+// Reserve first so an initial Task uses the scheduler's capacity, credential
+// and workspace checks. Concurrent first Sessions and Tasks share one claim.
+func (r *taskRouter) acquireTaskPlacement(req registry.ScheduleRequest, identity *principal.ExecutionIdentity) (*registry.Placement, error) {
+	placement, err := r.sched.Acquire(req)
+	if err != nil || !req.RequirePrincipalIsolation {
+		return placement, err
+	}
+	home, err := r.principals.ClaimEnvironmentTarget(identity.EffectivePrincipalID, placement.TargetID)
+	if err == nil && home == placement.TargetID {
+		return placement, nil
+	}
+	if releaseErr := r.sched.Release(placement); releaseErr != nil {
+		return nil, errors.Join(err, releaseErr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	req.RequiredTargetID = home
+	return r.sched.Acquire(req)
+}
+
 func (r *taskRouter) scheduleRequestFromSpec(ctx context.Context, spec task.Spec) (registry.ScheduleRequest, error) {
 	credential, err := r.resolveCredentialPlanProfiles(ctx, spec)
 	if err != nil {
@@ -1540,6 +1562,13 @@ func (r *taskRouter) scheduleRequestFromSpec(ctx context.Context, spec task.Spec
 			return registry.ScheduleRequest{}, fmt.Errorf("resolve execution principal placement: %w", err)
 		}
 		req.RequiredTargetID = effective.EnvironmentTargetID
+		if effective.Kind == principal.KindHuman && (r.placementRequiresIsolation || r.fleetIsolationActive()) {
+			req.RequirePrincipalIsolation = true
+			req.RequiredTargetID, err = existingPrincipalTarget(effective, r.hub.ListTargets())
+			if err != nil {
+				return registry.ScheduleRequest{}, err
+			}
+		}
 	}
 	return req, nil
 }

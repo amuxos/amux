@@ -451,6 +451,8 @@ message RunResponse {
   // Non-fatal findings from this launch (e.g. an expired provider credential).
   // Callers surface them to the user; they never mean the launch failed.
   repeated string warnings = 2;
+  // Set by the Hub after routing a Session launch.
+  string target_id = 3;
 }
 
 message MaterializeCredentialRequest {
@@ -953,6 +955,8 @@ message ReleaseResponse {}
 message ListTargetsRequest {}
 message ListTargetsResponse {
   repeated Target targets = 1;
+  // The enrolled caller can omit the Session target for principal placement.
+  bool automatic_session_placement = 2;
 }
 
 message FeishuStatusRequest {

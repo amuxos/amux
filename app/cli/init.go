@@ -167,6 +167,9 @@ func prepareInitConfigValues(cfg cliConfigFile, opts initOptions, selectedProfil
 	if err := ensureBaseInitConfig(cfg); err != nil {
 		return err
 	}
+	if err := setConfigValue(cfg, "hub.remote", fmt.Sprint(opts.profile == "remote")); err != nil {
+		return err
+	}
 	switch opts.profile {
 	case "local":
 		if err := setConfigValue(cfg, "hub.addr", defaultLocalHubAddr); err != nil {

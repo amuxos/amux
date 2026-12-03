@@ -561,6 +561,7 @@ func runServer(cmd *cobra.Command, _ []string) error {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-sigCh
+		localSrv.shuttingDown.Store(true)
 		fmt.Fprintln(os.Stderr, runtimeShuttingDownMessage())
 		keep := maintenance.handoffBrokers()
 		localSrv.shutdownSessions(keep)

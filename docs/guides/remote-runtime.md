@@ -31,6 +31,8 @@ are configured, provision the matching `hub.token` and allow this Runtime ID.
 Direct non-loopback Hub listeners require a token; use a trusted protected network.
 Full settings are in the [configuration reference](../reference/configuration.md).
 
+Remote setup records the worker role even when the Hub address is a loopback SSH forward. Later system start, stop and restart operations manage the worker Runtime. Run remote setup again on workers configured by an older release to record this role.
+
 ## Confirm registration and route a Session
 
 On a CLI connected to the Hub:
@@ -49,3 +51,5 @@ launch settings for new work. This does not move an existing conversation.
 
 Persistent Agent Instances return to their recorded Runtime. Distributed routing
 does not imply automatic migration or cross-machine high availability.
+
+For automatic recovery after a Linux host reboot, supervise the tunnel and the foreground `amuxlet` as boot services. Start the Runtime after its isolation helper and tunnel. With systemd, use `KillMode=mixed` for the Runtime service so the Runtime receives SIGTERM before its brokers. Keep the Runtime ID, AMUX data directory and principal home volume stable across boots.

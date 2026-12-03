@@ -58,6 +58,7 @@ var configOptions = distributionConfigOptions([]ConfigOption{
 	{Section: "飞书实验功能", Key: FeishuTurnProcessModeKey, Type: "string", Default: "inline", Description: "飞书处理过程展示方式：inline（原卡内）、bubble（原生气泡）或 sidebar（侧栏）。飞书私聊 /amux → 实验功能中切换后对新一轮回复生效，重启后保留。", Managed: true},
 	{Section: "飞书实验功能", Key: "memory.enabled", Type: "boolean", Default: "false", Description: "Agent 记忆实验总开关，由 Hub 统一控制所有 Runtime，无需 Agent Profile；非隔离时全局共享，用户隔离时按有效 Principal 保存。关闭阻止读写并保留文件，已有会话保留原生记忆抑制。修改后重启生效。", Managed: true},
 	{Section: "Hub 与调度", Key: "hub.addr", Type: "string", Default: "127.0.0.1:7100", Constraints: "host:port", Description: "amuxd hub 地址。", Managed: true},
+	{Section: "Hub 与调度", Key: "hub.remote", Type: "boolean", Default: "false", Description: "此安装连接远端 Hub；系统生命周期只管理工作节点，即使地址使用回环转发。", Managed: true},
 	{Section: "Hub 与调度", Key: TurnViewerAddrKey, Type: "string", Default: "空", Constraints: "host:port", Description: "处理过程侧栏的监听地址。留空使用 Hub 的私有网络地址或回环地址，端口为 7893。地址修改后重启 Hub 生效。", Managed: true},
 	{Section: "Hub 与调度", Key: TurnViewerBaseURLKey, Type: "URL", Default: "空", Description: "飞书客户端可访问的侧栏 HTTP(S) 基础地址。留空从监听地址推导。反向代理可使用路径前缀。地址修改后重启 Hub 生效。", Managed: true},
 	{Section: "Hub 与调度", Key: "hub.token", Type: "string", Default: "空", Description: "Hub 与 runtime 共享鉴权令牌。", Managed: true, Sensitive: true},

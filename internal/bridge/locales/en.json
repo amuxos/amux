@@ -1,4 +1,7 @@
 {
+  "session.placement.unavailable": {
+    "other": "Cannot place this isolated session on its Runtime (%s)."
+  },
   "workspace.topic": {
     "other": "View an active topic"
   },

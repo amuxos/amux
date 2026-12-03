@@ -62,6 +62,7 @@ amux system config unset <key>
 | 配置键 | 类型 | 默认值 | 约束 | CLI 可管理 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `hub.addr` | 字符串 | 127.0.0.1:7100 | host:port | 是 | amuxd hub 地址。 |
+| `hub.remote` | 布尔值 | false | — | 是 | 此安装连接远端 Hub；系统生命周期只管理工作节点，即使地址使用回环转发。 |
 | `hub.turn_viewer.addr` | 字符串 | 空 | host:port | 是 | 处理过程侧栏的监听地址。留空使用 Hub 的私有网络地址或回环地址，端口为 7893。地址修改后重启 Hub 生效。 |
 | `hub.turn_viewer.base_url` | URL | 空 | — | 是 | 飞书客户端可访问的侧栏 HTTP(S) 基础地址。留空从监听地址推导。反向代理可使用路径前缀。地址修改后重启 Hub 生效。 |
 | `hub.token` | 字符串 | 敏感值，不展示 | — | 是 | Hub 与 runtime 共享鉴权令牌。 |

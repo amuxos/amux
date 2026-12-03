@@ -1,4 +1,8 @@
 {
+  "此安装连接远端 Hub；系统生命周期只管理工作节点，即使地址使用回环转发。": {
+    "en": "Connect to a remote Hub and manage only worker services, including when using a loopback forward.",
+    "zh-CN": "此安装连接远端 Hub；系统生命周期只管理工作节点，即使地址使用回环转发。"
+  },
   "每轮回复结束私聊提醒：用户隔离话题中，由发起人自己的 CLI Bot 私聊本人，发送最终回答的本地短摘要和原话题链接。没有可用正文时显示本轮状态。成功、等待补充或失败均提醒，取消和后台子 Agent 回合不提醒。开启时替代长会话通知，不受耗时阈值限制；保存后立即生效。": {
     "en": "Private reminder after every reply: in user-isolated topics, the creator’s own CLI Bot sends them a local summary of the final answer and a link to the original topic. Show the turn status when there is no usable reply text. Notify after success, waiting or failure, excluding cancelled and background child-Agent turns. Replaces long-conversation notifications with no duration threshold. Takes effect immediately on save.",
     "zh-CN": "每轮回复结束私聊提醒：用户隔离话题中，由发起人自己的 CLI Bot 私聊本人，发送最终回答的本地短摘要和原话题链接。没有可用正文时显示本轮状态。成功、等待补充或失败均提醒，取消和后台子 Agent 回合不提醒。开启时替代长会话通知，不受耗时阈值限制；保存后立即生效。"
@@ -1263,9 +1267,9 @@
     "en": "session name (required)",
     "zh-CN": "Session 名称（必填）"
   },
-  "target to run on (default: local)": {
-    "en": "target to run on (default: local)",
-    "zh-CN": "运行目标（默认 local）"
+  "target to run on (isolated users default to their assigned runtime)": {
+    "en": "target to run on (isolated users default to their assigned runtime)",
+    "zh-CN": "运行目标（隔离用户默认使用已分配的 Runtime）"
   },
   "git ref to checkout after materializing --repo": {
     "en": "git ref to checkout after materializing --repo",

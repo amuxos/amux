@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/amuxos/amux/internal/config"
+	pb "github.com/amuxos/amux/internal/transport/pbgen"
 	"io"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/amuxos/amux/internal/system"
 )
@@ -37,26 +40,28 @@ func openSystemLifecycleWithHooks(out io.Writer, hooks legacySystemMutationHooks
 }
 
 type legacySystemMutationHooks struct {
-	runInit                 func(io.Writer, initOptions) error
-	hubAddress              func() (string, error)
-	runtimeService          func() managedService
-	hubService              func() managedService
-	autoSyncService         func() managedService
-	serviceRunning          func(managedService) bool
-	startService            func(managedService) error
-	stopService             func(managedService) error
-	guardRuntimeStop        func(context.Context, bool, string) error
-	guardHubStop            func(context.Context, bool) error
-	skipStaleRuntimeRestart bool
+	runInit                  func(io.Writer, initOptions) error
+	hubAddress               func() (string, error)
+	runtimeService           func() managedService
+	hubService               func() managedService
+	autoSyncService          func() managedService
+	serviceRunning           func(managedService) bool
+	startService             func(managedService) error
+	stopService              func(managedService) error
+	guardRuntimeStop         func(context.Context, bool, string) error
+	guardHubStop             func(context.Context, bool) error
+	skipStaleRuntimeRestart  bool
+	awaitRuntimeRegistration func(context.Context) bool
 }
 
 func defaultLegacySystemMutationHooks() legacySystemMutationHooks {
 	return legacySystemMutationHooks{
-		runInit:         runInit,
-		hubAddress:      validatedConfiguredHubAddress,
-		runtimeService:  runtimeService,
-		hubService:      func() managedService { return hubService() },
-		autoSyncService: agentPackAutoSyncService,
+		runInit:                  runInit,
+		hubAddress:               validatedConfiguredHubAddress,
+		awaitRuntimeRegistration: waitForRuntimeReconnect,
+		runtimeService:           runtimeService,
+		hubService:               func() managedService { return hubService() },
+		autoSyncService:          agentPackAutoSyncService,
 		serviceRunning: func(service managedService) bool {
 			_, ok := readRunningPID(service.PIDPath)
 			return ok
@@ -167,7 +172,12 @@ func resolveLegacySystemTopology(hooks legacySystemMutationHooks) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("resolve system topology: %w", err)
 	}
-	return legacySystemManagesHub(address), nil
+	cfg, err := readCLIConfigFile()
+	if err != nil {
+		return false, err
+	}
+	remote, _ := configValue(cfg, "hub.remote")
+	return remote != "true" && legacySystemManagesHub(address), nil
 }
 
 func startLegacySystemServices(manageHub bool, hooks legacySystemMutationHooks) error {
@@ -178,6 +188,12 @@ func startLegacySystemServicesWithRuntimeRestart(ctx context.Context, manageHub,
 	if manageHub {
 		if err := hooks.startService(hooks.hubService()); err != nil {
 			return fmt.Errorf("start hub: %w", err)
+		}
+	}
+	if restartRuntime && hooks.awaitRuntimeRegistration != nil {
+		restartRuntime = !hooks.awaitRuntimeRegistration(ctx)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 	}
 	if restartRuntime {
@@ -192,6 +208,42 @@ func startLegacySystemServicesWithRuntimeRestart(ctx context.Context, manageHub,
 		return fmt.Errorf("start runtime: %w", err)
 	}
 	return nil
+}
+
+// A healthy worker can be between tunnel attempts for up to 30 seconds.
+// Give it one dial window to re-register before considering a process restart.
+func waitForRuntimeReconnect(ctx context.Context) bool {
+	window := 36 * time.Second
+	// An idle old worker may still be dialing a previously configured Hub.
+	// Reconcile it promptly; active sessions need the full reconnect window.
+	if sessions, err := localRunningSessions(ctx); err == nil && len(sessions) == 0 {
+		window = 2 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, window)
+	defer cancel()
+	client, closeClient, err := newAmuxdClient()
+	if err != nil {
+		return false
+	}
+	defer closeClient()
+	id := config.GetRuntime().ID
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		resp, err := client.ListTargets(ctx, &pb.ListTargetsRequest{})
+		if err == nil {
+			for _, t := range resp.GetTargets() {
+				if t.GetId() == id {
+					return true
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+	}
 }
 
 func legacySystemStartNeedsRuntimeRestart(before system.Snapshot, manageHub bool) bool {
@@ -357,7 +409,7 @@ func legacySystemSummary(report cliStatusReport) *system.SnapshotSummary {
 }
 
 func legacySystemMode(report cliStatusReport) string {
-	if report.Hub.Addr == "" || isLocalHubListenAddr(report.Hub.Addr) {
+	if !report.RemoteWorker && legacySystemManagesHub(report.Hub.Addr) {
 		return "standalone"
 	}
 	return "remote-worker"
@@ -511,10 +563,7 @@ func legacySystemPlanPreview(ctx context.Context, plan system.ChangePlan) system
 		Force:     plan.Request.Force,
 		CreatedAt: plan.CreatedAt,
 	}
-	manageHub := false
-	if address, err := validatedConfiguredHubAddress(); err == nil {
-		manageHub = legacySystemManagesHub(address)
-	}
+	manageHub, _ := resolveLegacySystemTopology(defaultLegacySystemMutationHooks())
 	switch plan.Request.Action {
 	case system.ActionStart:
 		preview.Impact.WillRestartHub = manageHub

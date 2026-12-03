@@ -89,6 +89,9 @@ func ResolveSessionRunTarget(ctx context.Context, hub pb.AmuxdClient, target str
 	if err != nil {
 		return "", fmt.Errorf("resolve session target: %w", err)
 	}
+	if resp.GetAutomaticSessionPlacement() {
+		return "", nil
+	}
 	switch len(resp.GetTargets()) {
 	case 0:
 		return "", errors.New("no connected targets")

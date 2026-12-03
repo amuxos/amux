@@ -184,16 +184,18 @@ func (h *Hub) Serve(stream pb.Amuxd_TunnelServer) error {
 
 	h.mu.Lock()
 	h.targets[entry.id] = entry
-	h.mu.Unlock()
 
 	// Record static capabilities in the registry (no-op caps for Phase 1 runtimes).
 	h.reg.Register(reg.TargetId, reg.TargetName, caps)
+	h.mu.Unlock()
 
 	defer func() {
 		h.mu.Lock()
-		delete(h.targets, entry.id)
+		if h.targets[entry.id] == entry {
+			delete(h.targets, entry.id)
+			h.reg.Remove(entry.id)
+		}
 		h.mu.Unlock()
-		h.reg.Remove(entry.id)
 		// Fail all pending calls.
 		entry.mu.Lock()
 		for _, p := range entry.pending {
@@ -231,16 +233,26 @@ func (h *Hub) Serve(stream pb.Amuxd_TunnelServer) error {
 		case "sessions":
 			var sp pb.SessionsPayload
 			if err := json.Unmarshal(msg.Payload, &sp); err == nil {
+				h.mu.RLock()
+				if h.targets[entry.id] != entry {
+					h.mu.RUnlock()
+					continue
+				}
 				entry.mu.Lock()
 				prev := entry.sessions
 				entry.sessions = sp.Sessions
 				entry.mu.Unlock()
 				h.fireSessionEvent(entry.id, entry.name, prev, sp.Sessions)
+				h.mu.RUnlock()
 			}
 		case "heartbeat":
 			var hp pb.HeartbeatPayload
 			if err := json.Unmarshal(msg.Payload, &hp); err == nil {
-				h.reg.Heartbeat(entry.id, pbLoadToRegistry(hp.Load))
+				h.mu.RLock()
+				if h.targets[entry.id] == entry {
+					h.reg.Heartbeat(entry.id, pbLoadToRegistry(hp.Load))
+				}
+				h.mu.RUnlock()
 			}
 		case "resp":
 			entry.mu.Lock()

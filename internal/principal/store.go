@@ -129,6 +129,12 @@ CREATE TABLE IF NOT EXISTS principal_policy_revision (
   revision INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO principal_policy_revision(singleton, revision) VALUES(1, 1);
+-- Capture previously authorized users exactly once. An offline legacy worker
+-- cannot advertise their sessions during the first placement after upgrade.
+CREATE TABLE IF NOT EXISTS legacy_environment_owners AS
+ SELECT DISTINCT effective_principal_id AS principal_id FROM authorization_decisions
+ WHERE allowed = 1 AND effective_principal_id <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_legacy_environment_owner ON legacy_environment_owners(principal_id);
 `)
 	if err != nil {
 		return fmt.Errorf("principal db migrate: %w", err)
@@ -188,9 +194,10 @@ func getPrincipal(queryer principalQueryer, id string) (Principal, error) {
 	var metadata string
 	var created, updated int64
 	err := queryer.QueryRow(`SELECT principal_id, kind, display_name, status,
-	  environment_target_id, metadata_json, created_at, updated_at
+	  environment_target_id, metadata_json, created_at, updated_at,
+	  EXISTS(SELECT 1 FROM legacy_environment_owners AS legacy WHERE legacy.principal_id = principals.principal_id)
 	  FROM principals WHERE principal_id=?`, strings.TrimSpace(id)).
-		Scan(&p.ID, &p.Kind, &p.DisplayName, &p.Status, &p.EnvironmentTargetID, &metadata, &created, &updated)
+		Scan(&p.ID, &p.Kind, &p.DisplayName, &p.Status, &p.EnvironmentTargetID, &metadata, &created, &updated, &p.PreviousEnvironmentPossible)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Principal{}, ErrNotFound
 	}
@@ -571,4 +578,32 @@ func bumpRevisionTx(tx *sql.Tx) error {
 func hashEnrollmentToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// ClaimEnvironmentTarget assigns a home once, returning the winner if concurrent
+// first launches proposed different targets. A preconfigured home always wins.
+func (s *Store) ClaimEnvironmentTarget(id, proposed string) (string, error) {
+	if proposed == "" {
+		return "", errors.New("empty environment target")
+	}
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`UPDATE principals SET environment_target_id=?, updated_at=?
+ WHERE principal_id=? AND status=? AND environment_target_id=''`, proposed, s.now().Unix(), id, StatusActive)
+	if err != nil {
+		return "", err
+	}
+	p, err := getPrincipal(tx, id)
+	if err != nil {
+		return "", err
+	}
+	if p.Status != StatusActive {
+		return "", ErrDisabled
+	}
+	return p.EnvironmentTargetID, tx.Commit()
 }

@@ -2015,7 +2015,7 @@ amux session run <agent-profile|agent-type> [-- <agent-args>...] [flags]
 | `-h, --help` | `bool` | `false` | help for run |
 | `--model` | `string` | `""` | override the Agent Profile model for this session |
 | `-n, --name` | `string` | `""` | session name (required) |
-| `--on` | `string` | `""` | target to run on (default: local) |
+| `--on` | `string` | `""` | target to run on (isolated users default to their assigned runtime) |
 | `--ref` | `string` | `""` | git ref to checkout after materializing --repo |
 | `--repo` | `string` | `""` | remote Git repository URL to materialize at ./repo |
 | `--run-as` | `string` | `""` | run as an enrolled principal alias (resolved by amuxd) |

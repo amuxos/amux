@@ -587,6 +587,10 @@ func responseForError(err error) HelperResponse {
 func (s *helperServer) validateMapping(mapping *AccountMapping) error {
 	s.mappingMu.Lock()
 	defer s.mappingMu.Unlock()
+	return s.validateMappingLocked(mapping)
+}
+
+func (s *helperServer) validateMappingLocked(mapping *AccountMapping) error {
 	if mapping == nil {
 		return fmt.Errorf("account mapping is required")
 	}
@@ -624,7 +628,11 @@ VALUES(?,?,?,?,?,?)`, mapping.PrincipalID, mapping.Account, mapping.UID, mapping
 }
 
 func (s *helperServer) ensurePrincipal(mapping *AccountMapping) (PrincipalPaths, error) {
-	if err := s.validateMapping(mapping); err != nil {
+	// The mapping and OS account are prepared together. Parallel first launches
+	// must not both attempt groupadd/useradd for the same allocation.
+	s.mappingMu.Lock()
+	defer s.mappingMu.Unlock()
+	if err := s.validateMappingLocked(mapping); err != nil {
 		return PrincipalPaths{}, err
 	}
 	paths := s.pathsFor(*mapping, "")

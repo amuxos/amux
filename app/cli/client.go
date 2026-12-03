@@ -225,6 +225,23 @@ func (oc *hubClient) ListTargets(ctx context.Context) ([]targetSessions, error) 
 	return targetsToTargetSessions(oc, resp.Targets), nil
 }
 
+// Ask the Hub whether this actor can use implicit placement. Older Hubs
+// leave the flag unset and keep the existing local/default target contract.
+func (oc *hubClient) runOnPrincipalTarget(ctx context.Context, req *pb.RunRequest) (*pb.RunResponse, bool, error) {
+	resp, err := oc.c.ListTargets(ctx, &pb.ListTargetsRequest{})
+	if err != nil {
+		return nil, false, err
+	}
+	if !resp.GetAutomaticSessionPlacement() {
+		return nil, false, nil
+	}
+	if req.WorkspaceSource == "" {
+		req.WorkspaceSource = "cli"
+	}
+	result, err := oc.Run(ctx, "", req)
+	return result, true, err
+}
+
 func (oc *hubClient) Kill(ctx context.Context, targetID, name string) error {
 	_, err := oc.c.Kill(ctx, &pb.AmuxdKillRequest{TargetId: targetID, Name: name})
 	return err

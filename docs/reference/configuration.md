@@ -62,6 +62,7 @@ amux system config unset <key>
 | Configuration key | Type | Default | Constraints | CLI-managed | Description |
 | --- | --- | --- | --- | --- | --- |
 | `hub.addr` | string | 127.0.0.1:7100 | host:port | Yes | amuxd Hub address. |
+| `hub.remote` | boolean | false | — | Yes | Connect to a remote Hub and manage only worker services, including when using a loopback forward. |
 | `hub.turn_viewer.addr` | string | Empty | host:port | Yes | Listener for the processing details sidebar. If empty, use port 7893 on the Hub’s private network address or loopback. Address changes apply after Hub restart. |
 | `hub.turn_viewer.base_url` | URL | Empty | — | Yes | HTTP(S) base URL for the sidebar, reachable from the Feishu client. If empty, derive it from the listener. Reverse proxies may use a path prefix. Address changes apply after Hub restart. |
 | `hub.token` | string | Sensitive; omitted | — | Yes | Shared authentication token for the Hub and Runtime. |
