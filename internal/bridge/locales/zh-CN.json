@@ -2489,6 +2489,9 @@
   "management.permission.affected": {
     "other": "受影响能力：%s。"
   },
+  "management.permission.upload.alternatives": {
+    "other": "%s（获取与上传）或 %s（仅上传）"
+  },
   "management.permission.integration.notice": {
     "other": "部分飞书接入能力受限：%s当前智能体缺少飞书应用权限 %s。申请并开通后，请发布应用版本。"
   },

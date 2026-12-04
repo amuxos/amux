@@ -388,9 +388,11 @@ delivery identity and captured reply destination. File reads require the Session
 and launch from the completed turn and stay confined to `amux-outbox/` under
 that Session's execution identity.
 
-Setup requests the Feishu application scope `im:resource:upload`; existing
-apps can also use `im:resource`. The Feishu permission audit identifies missing
-upload access as Attachment upload and offers the bot owner a grant action.
+Setup requests the upload-only application scope `im:resource:upload`. Either
+that scope or `im:resource` grants attachment upload access. When both are
+missing, the bot owner's notice lists both alternatives. Its developer console
+link and registration confirmation page preselect `im:resource` (read and
+upload images or files) for apps whose console does not offer the upload-only scope.
 Affected users see an attachment-specific notice in the original conversation.
 
 Linux DAC file exchange requires a helper that supports the session-file

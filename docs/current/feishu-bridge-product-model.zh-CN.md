@@ -257,8 +257,9 @@ Agent 产出的 outbox 成果独立遵循飞书消息上传限制，不与输入
 读取文件须校验已完成轮次的 Session 和 launch，并以该 Session 的执行身份限定在
 `amux-outbox/` 内。
 
-应用配置申请飞书应用身份权限 `im:resource:upload`，已有应用也可使用 `im:resource`。
-飞书权限审计将缺失权限标为「附件上传」，并为 Bot 管理员提供申请入口。受影响的用户
+首次配置申请仅上传权限 `im:resource:upload`。该权限和 `im:resource` 任一项生效即可上传附件。
+两项都缺失时，Bot 管理员收到的提示会列出两种选择。开发者后台链接和申请确认页预选
+`im:resource`（获取与上传图片或文件资源），方便后台未提供仅上传权限的应用补权。受影响的用户
 会在原对话看到对应的附件权限提示。
 
 Linux DAC 文件交换要求 helper 支持 session-file 操作。旧 helper 不支持时，输入附件和

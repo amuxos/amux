@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 
 	"github.com/amuxos/amux/internal/config"
+	"github.com/amuxos/amux/internal/i18n"
 )
 
 func TestListFeishuPermissionStatusesUsesOfficialTenantScopeAPI(t *testing.T) {
@@ -621,8 +623,9 @@ func TestFeishuRegistrationGrantURL(t *testing.T) {
 
 func TestGrantAddonsForScopesCollectsCapabilityDeclarations(t *testing.T) {
 	t.Parallel()
-	addons := grantAddonsForScopes([]string{"im:message.group_msg", "docs:event:subscribe"})
+	addons := grantAddonsForScopes([]string{artifactUploadScope, "im:message.group_msg", "docs:event:subscribe"})
 	for _, scope := range []string{
+		"im:resource",
 		"im:message.group_msg",
 		"docs:event:subscribe",
 		"docs:document.comment:create",
@@ -635,6 +638,9 @@ func TestGrantAddonsForScopesCollectsCapabilityDeclarations(t *testing.T) {
 	}
 	if !slices.Contains(addons.Events.Items.Tenant, "drive.notice.comment_add_v1") {
 		t.Fatalf("addons events missing drive.notice.comment_add_v1: %v", addons.Events.Items.Tenant)
+	}
+	if slices.Contains(addons.Scopes.Tenant, artifactUploadScope) {
+		t.Fatalf("grant confirmation requests both upload alternatives: %v", addons.Scopes.Tenant)
 	}
 	if len(addons.Callbacks.Items) != 0 {
 		t.Fatalf("group_watch/document_comments should not add callbacks: %v", addons.Callbacks.Items)
@@ -1236,9 +1242,9 @@ func testActiveFeishuTenantScopes(b *Bridge) []string {
 	return normalizeFeishuScopes(scopes)
 }
 
-func TestArtifactPermissionAuditAcceptsLegacyResourceScope(t *testing.T) {
+func TestArtifactPermissionAuditAcceptsEitherUploadScope(t *testing.T) {
 	t.Parallel()
-	for _, legacyGranted := range []bool{false, true} {
+	for _, granted := range []string{"", artifactUploadScope, legacyResourceScope} {
 		b := &Bridge{secrets: &Secrets{AppId: "cli_test123"}}
 		b.permissionScopeList = func(context.Context) (map[string]int, error) {
 			statuses := make(map[string]int)
@@ -1246,8 +1252,8 @@ func TestArtifactPermissionAuditAcceptsLegacyResourceScope(t *testing.T) {
 				statuses[scope] = 1
 			}
 			delete(statuses, artifactUploadScope)
-			if legacyGranted {
-				statuses[legacyResourceScope] = 1
+			if granted != "" {
+				statuses[granted] = 1
 			}
 			return statuses, nil
 		}
@@ -1255,13 +1261,66 @@ func TestArtifactPermissionAuditAcceptsLegacyResourceScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		issue := b.capabilityPermissionIssue(capabilityArtifactUpload)
-		if legacyGranted {
+		if granted != "" {
 			if issue != nil {
-				t.Fatalf("legacy resource scope already permits uploads: %+v", issue)
+				t.Fatalf("%s already permits uploads: %+v", granted, issue)
 			}
-		} else if issue == nil || !slices.Equal(issue.Scopes, []string{artifactUploadScope}) ||
-			!strings.Contains(issue.GrantURL, "im%3Aresource%3Aupload") {
-			t.Fatalf("missing upload scope has no actionable audit issue: %+v", issue)
+			continue
 		}
+		if issue == nil || !slices.Equal(issue.Scopes, []string{artifactUploadScope}) {
+			t.Fatalf("missing upload issue: %+v", issue)
+		}
+		link, err := url.Parse(issue.GrantURL)
+		if err != nil || link.Query().Get("q") != "im:resource" || link.Query().Get("token_type") != "tenant" {
+			t.Fatalf("upload grant link = %q, err = %v", issue.GrantURL, err)
+		}
+		card := renderCapabilityPermissionCard(*issue)
+		for locale, want := range map[i18n.Locale]string{
+			i18n.Chinese: "im:resource（获取与上传）或 im:resource:upload（仅上传）",
+			i18n.English: "im:resource (read and upload) or im:resource:upload (upload only)",
+			"fr":         "im:resource (read and upload) or im:resource:upload (upload only)",
+		} {
+			if !strings.Contains(selectManagementCardLocale(card, locale), want) {
+				t.Errorf("%s card does not explain the upload alternatives", locale)
+			}
+		}
+	}
+}
+
+func TestArtifactPermissionAuditRenotifiesOldGrantLinkOnce(t *testing.T) {
+	t.Parallel()
+	db, err := openBridgeDB(filepath.Join(t.TempDir(), "bridge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.db.Close() })
+	b := &Bridge{db: db, bridgeID: "bridge-upload", secrets: &Secrets{AppId: "cli_test123", OpenId: "owner"}}
+	if claimed, err := db.shouldNotifyFeishuPermissionAudit(b.bridgeID, artifactUploadScope); !claimed || err != nil {
+		t.Fatalf("claim old notification: claimed=%v err=%v", claimed, err)
+	}
+	if err := db.markFeishuPermissionAuditNotified(b.bridgeID, artifactUploadScope); err != nil {
+		t.Fatal(err)
+	}
+	b.permissionScopeList = func(context.Context) (map[string]int, error) {
+		statuses := make(map[string]int)
+		for _, scope := range testActiveFeishuTenantScopes(b) {
+			statuses[scope] = 1
+		}
+		delete(statuses, artifactUploadScope)
+		return statuses, nil
+	}
+	var cards []string
+	b.dmInteractive = func(_ context.Context, _ string, card string) (string, string, error) {
+		cards = append(cards, card)
+		return "om_upload", "", nil
+	}
+	for range 2 {
+		if err := b.auditFeishuPermissions(context.Background(), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantURL, _ := json.Marshal(feishuPermissionGrantURL(b.secrets.AppId, []string{legacyResourceScope}))
+	if len(cards) != 1 || !strings.Contains(cards[0], string(wantURL)) {
+		t.Fatalf("expected one notification linking to im:resource, got %v", cards)
 	}
 }
