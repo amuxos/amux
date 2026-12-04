@@ -118,13 +118,14 @@ type feishuRegistrationCallbacks struct {
 }
 
 func grantAddonsForScopes(scopes []string) feishuRegistrationAddons {
-	missing := normalizeFeishuScopes(scopes)
+	missing := feishuPermissionGrantScopes(scopes)
 	preset := false
 	addons := feishuRegistrationAddons{Preset: &preset}
 	var tenantScopes, tenantEvents, callbacks []string
 	for _, spec := range feishuCapabilitySpecs {
+		grantScopes := feishuPermissionGrantScopes(spec.TenantScopes)
 		matched := false
-		for _, scope := range spec.TenantScopes {
+		for _, scope := range grantScopes {
 			if slices.Contains(missing, scope) {
 				matched = true
 				break
@@ -133,7 +134,7 @@ func grantAddonsForScopes(scopes []string) feishuRegistrationAddons {
 		if !matched {
 			continue
 		}
-		tenantScopes = append(tenantScopes, spec.TenantScopes...)
+		tenantScopes = append(tenantScopes, grantScopes...)
 		tenantEvents = append(tenantEvents, spec.TenantEvents...)
 		callbacks = append(callbacks, spec.Callbacks...)
 	}
@@ -335,9 +336,21 @@ func normalizeFeishuScopes(scopes []string) []string {
 	return out
 }
 
+// Existing apps may only see the read-and-upload scope in the developer
+// console. Keep the upload-only scope for initial setup and audit either grant.
+func feishuPermissionGrantScopes(scopes []string) []string {
+	grants := slices.Clone(scopes)
+	for i, scope := range grants {
+		if strings.TrimSpace(scope) == artifactUploadScope {
+			grants[i] = legacyResourceScope
+		}
+	}
+	return normalizeFeishuScopes(grants)
+}
+
 func feishuPermissionGrantURL(appID string, scopes []string) string {
 	appID = strings.TrimSpace(appID)
-	scopes = normalizeFeishuScopes(scopes)
+	scopes = feishuPermissionGrantScopes(scopes)
 	if !feishuAppIDPattern.MatchString(appID) || len(scopes) == 0 {
 		return ""
 	}
@@ -550,7 +563,7 @@ func (b *Bridge) observeCapabilityPermissionError(
 	if auditErr := b.auditFeishuPermissionsWithObservedIssue(ctx, true, &issue); auditErr == nil {
 		return
 	}
-	fingerprint := strings.Join(normalizeFeishuScopes(issue.Scopes), "\x00")
+	fingerprint := strings.Join(feishuPermissionGrantScopes(issue.Scopes), "\x00")
 	if b.db != nil {
 		shouldNotify, stateErr := b.db.shouldNotifyFeishuPermissionAudit(b.currentBridgeId(), fingerprint)
 		if stateErr != nil {
@@ -966,7 +979,7 @@ func (b *Bridge) auditFeishuPermissionsWithObservedIssue(
 	if !notifyOwner {
 		return nil
 	}
-	fingerprint := strings.Join(missingScopes, "\x00")
+	fingerprint := strings.Join(feishuPermissionGrantScopes(missingScopes), "\x00")
 	shouldNotify := true
 	if b.db != nil {
 		shouldNotify, err = b.db.shouldNotifyFeishuPermissionAudit(b.currentBridgeId(), fingerprint)

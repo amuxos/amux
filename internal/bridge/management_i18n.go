@@ -179,7 +179,18 @@ func managementCapabilityPermissionNotice(issue capabilityPermissionIssue) any {
 		}
 		affected = managementCopy("management.permission.affected", managementConcat(parts...))
 	}
-	scopes := strings.Join(issue.Scopes, "、")
+	var scopeLabels []any
+	for _, scope := range issue.Scopes {
+		if len(scopeLabels) > 0 {
+			scopeLabels = append(scopeLabels, managementCopy("management.list.separator"))
+		}
+		if scope == artifactUploadScope {
+			scopeLabels = append(scopeLabels, managementCopy("management.permission.upload.alternatives", legacyResourceScope, artifactUploadScope))
+		} else {
+			scopeLabels = append(scopeLabels, scope)
+		}
+	}
+	scopes := managementConcat(scopeLabels...)
 	if issue.Capability == capabilityFeishuIntegration {
 		return managementCopy("management.permission.integration.notice", affected, scopes)
 	}

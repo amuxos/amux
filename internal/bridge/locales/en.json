@@ -2503,6 +2503,9 @@
   "management.permission.affected": {
     "other": "Affected integrations: %s. "
   },
+  "management.permission.upload.alternatives": {
+    "other": "%s (read and upload) or %s (upload only)"
+  },
   "management.permission.integration.notice": {
     "other": "Some Feishu integrations are unavailable. %sThe assistant needs these Feishu app permissions: %s. After approval, publish an app version."
   },
