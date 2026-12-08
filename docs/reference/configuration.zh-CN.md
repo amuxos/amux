@@ -100,7 +100,7 @@ amux system config unset <key>
 | `runtime.session_reclaim.local.sleep_after_seconds` | 整数秒数 | 0 | 0 或 >=60 | 是 | 本地 Session 自动休眠阈值。 |
 | `runtime.session_reclaim.local.archive_after_seconds` | 整数秒数 | 0 | 0 或 >=60 | 是 | 本地 Session 自动归档阈值。 |
 | `runtime.session_reclaim.local.prune_after_seconds` | 整数秒数 | 0 | 0 或 >=60 | 是 | 本地 Session 自动删除阈值。 |
-| `runtime.session_reclaim.feishu.sleep_after_seconds` | 整数秒数 | 172800（48 小时） | 0 或 >=60 | 是 | 飞书 Session 自动休眠阈值。 |
+| `runtime.session_reclaim.feishu.sleep_after_seconds` | 整数秒数 | 14400（4 小时） | 0 或 >=60 | 是 | 飞书 Session 自动休眠阈值。 |
 | `runtime.session_reclaim.feishu.archive_after_seconds` | 整数秒数 | 0 | 0 或 >=60 | 是 | 飞书 Session 自动归档阈值；默认关闭，显式正值可开启。 |
 | `runtime.session_reclaim.feishu.prune_after_seconds` | 整数秒数 | 0 | 0 或 >=60 | 是 | 飞书 Session 自动删除本地记录与 replay 的阈值；默认关闭，显式正值可开启，不会删除飞书消息。 |
 

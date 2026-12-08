@@ -152,6 +152,9 @@ Session 有明确的生命周期：`created`、`running`、`idle`、`sleeping`�
 能力：Codex 以及提供执行配置映射的 ACP Agent 在满足各自条件时支持进程内重配；
 其他变更通过交接重启完成。
 
+飞书 Session 默认继承 Runtime 的 4 小时空闲休眠阈值。显式设置的 Session 超时优先，
+设为 0 时关闭自动休眠。
+
 协调升级时，Runtime 可以保留 broker 和其中执行的原生轮次。新 Runtime 恢复同一个
 Timeline 轮次，从最后一个持久化的 broker 序号重连接收事件，并在原轮次结束后继续
 派发队列。如果 broker 已退出，Timeline 会记录中断，Session 使用可用的历史恢复。

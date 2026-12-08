@@ -204,6 +204,10 @@ selected agent's capabilities. Codex and ACP agents that provide an execution
 configuration mapping support in-process reconfiguration when their eligibility
 conditions are met; other changes restart with handoff.
 
+Feishu sessions inherit a four-hour idle sleep threshold from the Runtime by
+default. An explicit session timeout overrides it, including zero to disable
+automatic sleep.
+
 During a coordinated upgrade, the Runtime can leave a broker and its native
 turn running. The successor restores the same Timeline turn, holds the Session
 queue until that turn finishes, and rebinds from the last durable broker

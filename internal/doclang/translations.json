@@ -1735,9 +1735,9 @@
     "en": "Automatic deletion threshold for local Sessions.",
     "zh-CN": "本地 Session 自动删除阈值。"
   },
-  "172800（48 小时）": {
-    "en": "172800 (48 hours)",
-    "zh-CN": "172800（48 小时）"
+  "14400（4 小时）": {
+    "en": "14400 (4 hours)",
+    "zh-CN": "14400（4 小时）"
   },
   "飞书 Session 自动休眠阈值。": {
     "en": "Automatic sleep threshold for Feishu Sessions.",
