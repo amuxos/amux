@@ -34,6 +34,11 @@ func ResolveTaskSpec(spec *task.Spec, registryPath string) error {
 	opts := LaunchOptions{Runtime: spec.Runtime, Model: spec.Model, ReasoningEffort: spec.ReasoningEffort}
 	preset, hasPreset := BuiltinLaunchDefaults(profile)
 	if !hasPreset && profile.Type == "" && strings.TrimSpace(opts.Runtime) == "" {
+		// Portable expert content does not select an engine. Prefer the verified
+		// parent Session before applying the distribution's standalone default.
+		opts.Runtime = strings.TrimSpace(spec.ParentRuntime)
+	}
+	if !hasPreset && profile.Type == "" && strings.TrimSpace(opts.Runtime) == "" {
 		// Task defaults belong to the distribution, not to portable Pack content.
 		// Borrow only execution selection, never another expert's permissions.
 		if defaultProfile, ok := ResolveBuiltin(DefaultProfileRef); ok {

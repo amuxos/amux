@@ -157,6 +157,10 @@ type Spec struct {
 	// ParentTurnID is filled only by the trusted control plane after resolving
 	// ParentSessionID to the runtime's exact active turn.
 	ParentTurnID string `json:"parent_turn_id,omitempty"`
+	// ParentRuntime is the trusted Hub's default for portable expert launches.
+	// It is derived from the verified parent Session, never from caller JSON,
+	// and does not override explicit runtimes, builtin presets or frozen launches.
+	ParentRuntime string `json:"-"`
 	// AgentInstanceID identifies the persistent agent instance this task belongs
 	// to (Phase 3). Empty for ephemeral tasks. For persistent tasks it is the
 	// cross-task durable identity: amuxd uses it for sticky scheduling (route a

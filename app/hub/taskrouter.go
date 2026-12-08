@@ -277,6 +277,7 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 		}
 		spec.ParentTurnID = active.GetTurnId()
 		parentEngine = strings.TrimSpace(submitParent.AgentType)
+		spec.ParentRuntime = parentEngine
 		parentModel = strings.TrimSpace(active.GetEffectiveModel())
 		parentVariant = strings.TrimSpace(active.GetModelVariantRef())
 		parentEffort = strings.TrimSpace(active.GetReasoningEffort())
@@ -551,6 +552,8 @@ func (r *taskRouter) inheritParentExecution(spec *task.Spec, pristine task.Spec,
 // the public instance_followup shape, which intentionally carries only
 // agent_instance_id + task. Explicit identity fields remain authoritative and
 // are validated by ClaimIdentity below, preserving the no-switch contract.
+// Omitted execution choices use the saved instance even when the caller names
+// its expert again; a different parent engine cannot switch an existing instance.
 func (r *taskRouter) hydratePersistentFollowupIdentity(spec *task.Spec) error {
 	if spec == nil || spec.Mode != task.ModePersistent || strings.TrimSpace(spec.AgentInstanceID) == "" || r.instances == nil {
 		return nil
@@ -568,12 +571,18 @@ func (r *taskRouter) hydratePersistentFollowupIdentity(spec *task.Spec) error {
 	if spec.PermissionPolicy == "" {
 		spec.PermissionPolicy = task.PermissionPolicy(in.PermissionPolicy)
 	}
-	if strings.TrimSpace(spec.Agent) != "" {
-		return nil
+	if agent := strings.TrimSpace(spec.Agent); agent != "" {
+		requestedProfile, _, _ := strings.Cut(agent, "@")
+		savedProfile, _, _ := strings.Cut(strings.TrimSpace(in.AgentProfile), "@")
+		if agent != strings.TrimSpace(in.AgentType) && requestedProfile != savedProfile {
+			return nil // Preserve a different explicit expert/engine for identity validation.
+		}
 	}
-	spec.Agent = strings.TrimSpace(in.AgentProfile)
-	if spec.Agent == "" {
-		spec.Agent = strings.TrimSpace(in.AgentType)
+	if strings.TrimSpace(spec.Agent) == "" {
+		spec.Agent = strings.TrimSpace(in.AgentProfile)
+		if spec.Agent == "" {
+			spec.Agent = strings.TrimSpace(in.AgentType)
+		}
 	}
 	if strings.TrimSpace(spec.Runtime) == "" {
 		spec.Runtime = strings.TrimSpace(in.AgentType)

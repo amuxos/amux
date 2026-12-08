@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/amuxos/amux/internal/agentinstance"
 	"github.com/amuxos/amux/internal/agentprofile"
 	"github.com/amuxos/amux/internal/registry"
 	"github.com/amuxos/amux/internal/schedule"
@@ -109,7 +110,11 @@ func TestPortablePersistentFollowupPreservesSelectedRuntime(t *testing.T) {
 		}
 		return &registry.Placement{TargetID: "t1", ReservationId: "rsv1"}, nil
 	}}
-	hub := &fakeRouterHub{targets: targets("t1"), routeFn: func(_, _ string, payload interface{}) (*pb.TunnelMsg, error) {
+	hub := &fakeRouterHub{targets: parentExecutionTargets("codex"), routeFn: func(_, method string, payload interface{}) (*pb.TunnelMsg, error) {
+		if method == pb.TaskMethodResolveParentTurn {
+			return respJSON(t, &pb.ActiveTurnResponse{Active: true, TurnId: "parent-turn", SessionId: "parent-session",
+				EffectiveModel: "parent-model", ReasoningEffort: "high"}), nil
+		}
 		var spec task.Spec
 		if err := json.Unmarshal(payload.(*pb.SubmitSubtaskRequest).SpecJson, &spec); err != nil {
 			t.Fatal(err)
@@ -118,17 +123,21 @@ func TestPortablePersistentFollowupPreservesSelectedRuntime(t *testing.T) {
 		return respJSON(t, &pb.SubmitSubtaskResponse{TaskJson: []byte(`{"id":"task-persistent","status":"pending"}`)}), nil
 	}}
 	router := newTaskRouter(hub, sched, newTaskIndex(), store)
-	initial := task.Spec{Agent: "team/reporter", Runtime: "claude", Model: "review-model", Task: "Start report",
+	initial := task.Spec{Agent: "team/reporter", Runtime: "claude", Model: "review-model", Task: "Start report", ParentSessionID: "parent-session",
 		Mode: task.ModePersistent, AgentInstanceID: "reporter-instance"}
 	if _, err := router.SubmitSubtask(context.Background(), &pb.SubmitSubtaskRequest{SpecJson: mustTaskSpecJson(t, initial)}); err != nil {
 		t.Fatal(err)
 	}
-	followup := task.Spec{Task: "Continue report", Mode: task.ModePersistent, AgentInstanceID: initial.AgentInstanceID}
+	followup := task.Spec{Task: "Continue report", Mode: task.ModePersistent, AgentInstanceID: initial.AgentInstanceID, ParentSessionID: "parent-session"}
 	if _, err := router.SubmitSubtask(context.Background(), &pb.SubmitSubtaskRequest{SpecJson: mustTaskSpecJson(t, followup)}); err != nil {
 		t.Fatalf("followup without execution choices: %v", err)
 	}
-	if len(routed) != 2 {
-		t.Fatalf("routed %d tasks, want creation and followup", len(routed))
+	followup.Agent = initial.Agent
+	if _, err := router.SubmitSubtask(context.Background(), &pb.SubmitSubtaskRequest{SpecJson: mustTaskSpecJson(t, followup)}); err != nil {
+		t.Fatalf("followup naming the same expert without execution choices: %v", err)
+	}
+	if len(routed) != 3 {
+		t.Fatalf("routed %d tasks, want creation and both followup forms", len(routed))
 	}
 	for _, spec := range routed {
 		if spec.ResolvedProfile == nil || spec.ResolvedProfile.RuntimeRef != "claude" || spec.ResolvedProfile.ModelRef != "review-model" || spec.ResolvedProfile.Namespace != "team" {
@@ -140,5 +149,21 @@ func TestPortablePersistentFollowupPreservesSelectedRuntime(t *testing.T) {
 	_, err := router.SubmitSubtask(context.Background(), &pb.SubmitSubtaskRequest{SpecJson: mustTaskSpecJson(t, followup)})
 	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "fixed to agent type") {
 		t.Fatalf("explicit runtime change = %v, want identity conflict", err)
+	}
+}
+
+func TestLegacyPersistentFollowupKeepsExplicitBuiltinEngine(t *testing.T) {
+	store := newTestAgentInstanceStore(t)
+	if _, err := store.Put(agentinstance.Instance{ID: "legacy-codex", AgentType: "codex", TargetID: "t1", Status: agentinstance.StatusIdle}); err != nil {
+		t.Fatal(err)
+	}
+	router := newTaskRouter(&fakeRouterHub{}, &fakeScheduler{acquireFn: func(registry.ScheduleRequest) (*registry.Placement, error) {
+		t.Fatal("a different builtin engine must be rejected before scheduling")
+		return nil, nil
+	}}, newTaskIndex(), store)
+	_, err := router.SubmitSubtask(context.Background(), &pb.SubmitSubtaskRequest{SpecJson: mustTaskSpecJson(t,
+		task.Spec{Agent: "builtin/claude", Task: "follow up", Mode: task.ModePersistent, AgentInstanceID: "legacy-codex"})})
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "fixed to agent type") {
+		t.Fatalf("different explicit builtin engine = %v, want identity conflict", err)
 	}
 }

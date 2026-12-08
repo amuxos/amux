@@ -63,6 +63,12 @@ complete Feishu topic or attachments. For repository work, provide an accessible
 repository identity or target-local path. `git-worktree` needs a repository
 directory or cache identity.
 
+For a portable expert, an omitted execution engine inherits the parent Session's
+engine. On the same engine, an omitted model and reasoning effort also inherit
+the Session's current choices. Explicit execution choices take precedence;
+builtin shortcuts retain their own engine presets. A persistent instance keeps
+the engine and model selected when it was created.
+
 ### Read child cards
 
 For related delegations observed in a bound Feishu conversation, amux creates

@@ -498,7 +498,7 @@ Spawn a persistent Agent Instance (a background instance) without blocking and r
       "type": "string"
     },
     "runtime": {
-      "description": "Execution runtime adapter; omitted uses the builtin shortcut preset or the distribution default for other experts",
+      "description": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent",
       "type": "string"
     },
     "task": {
@@ -2005,7 +2005,7 @@ Run a short Agent Task synchronously. Only policy-allow and deny-all are support
       "type": "string"
     },
     "runtime": {
-      "description": "Execution runtime adapter; omitted uses the builtin shortcut preset or the distribution default for other experts",
+      "description": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent",
       "type": "string"
     },
     "task": {
@@ -2164,7 +2164,7 @@ Submit an Agent Task asynchronously and immediately return task_id. Prefer a pro
       "type": "string"
     },
     "runtime": {
-      "description": "Execution runtime adapter; omitted uses the builtin shortcut preset or the distribution default for other experts",
+      "description": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent",
       "type": "string"
     },
     "task": {

@@ -676,7 +676,7 @@ func amuxTools() []mcp.Tool {
   "required": ["agent", "task"]
 }`, quotedSchemaText("mcp.task.runtime"), quotedSchemaText("mcp.task.model"), quotedSchemaText("mcp.task.reasoning_effort"), quotedSchemaText("mcp.task.extra_args"), quotedSchemaText("mcp.task.permission_policy")))
 	scheduledTaskInput := clientop.JSONSchema(clientop.ScheduledTaskSpec{})
-	for field, key := range map[string]string{"runtime": "mcp.task.runtime", "model": "mcp.schedule.model", "reasoning_effort": "mcp.schedule.reasoning_effort", "extra_args": "mcp.task.extra_args", "permission_policy": "mcp.schedule.permission_policy"} {
+	for field, key := range map[string]string{"runtime": "mcp.schedule.runtime", "model": "mcp.schedule.model", "reasoning_effort": "mcp.schedule.reasoning_effort", "extra_args": "mcp.task.extra_args", "permission_policy": "mcp.schedule.permission_policy"} {
 		text := commandCatalog.Text(key)
 		scheduledTaskInput["properties"].(map[string]any)[field].(map[string]any)["description"] = text.For(i18n.English) + "\n" + text.For(i18n.Chinese)
 	}

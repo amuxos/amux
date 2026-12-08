@@ -22,8 +22,8 @@ func TestPortableTaskUsesDistributionDefaultsWithoutReplacingContent(t *testing.
 	}
 	t.Cleanup(func() { DefaultProfileRef, builtinLaunchPresets = oldDefault, oldPresets })
 	for _, tc := range []struct {
-		name, agent, runtime, model, wantRuntime, wantModel string
-		args                                                []string
+		name, agent, runtime, parentRuntime, model, wantRuntime, wantModel string
+		args                                                               []string
 	}{
 		{name: "distribution runtime and model", wantRuntime: "claude", wantModel: "default-review-model"},
 		{name: "explicit model", model: "chosen-model", wantRuntime: "claude", wantModel: "chosen-model"},
@@ -31,13 +31,19 @@ func TestPortableTaskUsesDistributionDefaultsWithoutReplacingContent(t *testing.
 		{name: "explicit runtime and model", runtime: "codex", model: "chosen-model", wantRuntime: "codex", wantModel: "chosen-model"},
 		{name: "native args survive inherited runtime", args: []string{"--model", "native-model", "--effort", "high", "--permission-mode", "plan"}, wantRuntime: "claude", wantModel: "native-model"},
 		{name: "builtin keeps its own preset", agent: "builtin/codex", wantRuntime: "codex"},
+		{name: "parent runtime replaces distribution default", parentRuntime: "codex", wantRuntime: "codex"},
+		{name: "parent runtime does not borrow distribution model", parentRuntime: "claude", wantRuntime: "claude"},
+		{name: "explicit runtime wins over parent", runtime: "codex", parentRuntime: "claude", wantRuntime: "codex"},
+		{name: "explicit model with parent runtime", parentRuntime: "codex", model: "chosen-model", wantRuntime: "codex", wantModel: "chosen-model"},
+		{name: "builtin preset wins over parent", agent: "builtin/codex", parentRuntime: "claude", wantRuntime: "codex"},
+		{name: "raw engine wins over parent", agent: "claude", parentRuntime: "codex", wantRuntime: "claude", wantModel: "default-review-model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ref := profile.Ref()
 			if tc.agent != "" {
 				ref = tc.agent
 			}
-			spec := task.Spec{Agent: ref, Runtime: tc.runtime, Model: tc.model, Task: "Review", ExtraArgs: tc.args, PermissionPolicy: task.PolicyDenyAll}
+			spec := task.Spec{Agent: ref, Runtime: tc.runtime, ParentRuntime: tc.parentRuntime, Model: tc.model, Task: "Review", ExtraArgs: tc.args, PermissionPolicy: task.PolicyDenyAll}
 			if err := ResolveTaskSpec(&spec, registryPath); err != nil {
 				t.Fatal(err)
 			}
@@ -54,6 +60,7 @@ func TestPortableTaskUsesDistributionDefaultsWithoutReplacingContent(t *testing.
 				t.Fatalf("native arguments changed: %q", spec.ExtraArgs)
 			}
 			frozen := spec.ResolvedProfile
+			spec.ParentRuntime = "different-parent-engine"
 			if err := ResolveTaskSpec(&spec, "/missing/registry.json"); err != nil || spec.ResolvedProfile != frozen {
 				t.Fatalf("retry must retain its execution snapshot: %v", err)
 			}

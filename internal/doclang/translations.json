@@ -3762,5 +3762,29 @@
   "`tools/list` 正式工具：**54**。": {
     "en": "Public tools in `tools/list`: **54**.",
     "zh-CN": "`tools/list` 正式工具：**54**。"
+  },
+  "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent": {
+    "en": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent",
+    "zh-CN": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置"
+  },
+  "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置": {
+    "en": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent",
+    "zh-CN": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置"
+  },
+  "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent\n执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置": {
+    "en": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent",
+    "zh-CN": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置"
+  },
+  "Choose an expert by description and skills. runtime_required applies to direct session launches; portable experts in Session Tasks inherit the parent runtime, while standalone Tasks and schedules can use distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details.": {
+    "en": "Choose an expert by description and skills. runtime_required applies to direct session launches; portable experts in Session Tasks inherit the parent runtime, while standalone Tasks and schedules can use distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details.",
+    "zh-CN": "根据描述和技能选择专家。runtime_required 适用于直接启动会话；会话内 Task 的可移植专家继承父运行时，独立 Task 和定时任务可使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。"
+  },
+  "根据描述和技能选择专家。runtime_required 适用于直接启动会话；会话内 Task 的可移植专家继承父运行时，独立 Task 和定时任务可使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。": {
+    "en": "Choose an expert by description and skills. runtime_required applies to direct session launches; portable experts in Session Tasks inherit the parent runtime, while standalone Tasks and schedules can use distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details.",
+    "zh-CN": "根据描述和技能选择专家。runtime_required 适用于直接启动会话；会话内 Task 的可移植专家继承父运行时，独立 Task 和定时任务可使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。"
+  },
+  "Choose an expert by description and skills. runtime_required applies to direct session launches; portable experts in Session Tasks inherit the parent runtime, while standalone Tasks and schedules can use distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details.\n根据描述和技能选择专家。runtime_required 适用于直接启动会话；会话内 Task 的可移植专家继承父运行时，独立 Task 和定时任务可使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。": {
+    "en": "Choose an expert by description and skills. runtime_required applies to direct session launches; portable experts in Session Tasks inherit the parent runtime, while standalone Tasks and schedules can use distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details.",
+    "zh-CN": "根据描述和技能选择专家。runtime_required 适用于直接启动会话；会话内 Task 的可移植专家继承父运行时，独立 Task 和定时任务可使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。"
   }
 }
