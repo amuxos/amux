@@ -16,6 +16,11 @@ Profile reference alone creates no instance reuse. Instance status (`active`,
 `idle`, `archived`), Session state and TaskRun status are separate dimensions.
 Terminal TaskRun outcomes are `succeeded`, `failed`, `cancelled`, `timed_out`.
 
+The Runtime admits TaskRuns for one persistent instance in FIFO order. A follow-up
+stays pending until its predecessor has finished putting the child to sleep and
+cleaning up per-run credentials. It then resumes the conversation with its own
+launch credentials. A queued task can time out or be cancelled independently.
+
 `instance_followup` submits work and triggers execution; `instance_send` only
 queues mailbox input, delivered on a later wake. `instance_steer` adds a
 correction to the instance's running Turn; when no Turn can take it, the text

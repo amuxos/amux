@@ -15,6 +15,9 @@ TaskRun；界面出现“任务”一词本身不代表 Task 历史中有一条�
 只复用 Profile 引用不会复用实例。实例状态（`active`、`idle`、`archived`）、Session
 状态和 TaskRun 状态是不同维度。TaskRun 终态为 `succeeded`、`failed`、`cancelled`、`timed_out`。
 
+Runtime 按接收顺序执行同一持久实例的 TaskRun。前一项任务完成子会话休眠及当次凭据清理后，
+排队中的后续任务才开始准备，使用自己的启动凭据恢复原对话。等待中的任务可以单独取消或超时。
+
 `instance_followup` 提交工作并触发执行；`instance_send` 只写入信箱，等后续唤醒时交付。
 `instance_steer` 把纠正加入实例当前运行的 Turn；没有可接收的 Turn 时回落到信箱，无法
 确认是否已投递时则不写入信箱。信箱输入在下一次 Task 提示之前交付，`instance_followup`
