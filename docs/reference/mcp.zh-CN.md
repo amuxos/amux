@@ -498,7 +498,7 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
       "type": "string"
     },
     "runtime": {
-      "description": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，其他专家使用发行版默认执行配置",
+      "description": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置",
       "type": "string"
     },
     "task": {
@@ -2005,7 +2005,7 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
       "type": "string"
     },
     "runtime": {
-      "description": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，其他专家使用发行版默认执行配置",
+      "description": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置",
       "type": "string"
     },
     "task": {
@@ -2164,7 +2164,7 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
       "type": "string"
     },
     "runtime": {
-      "description": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，其他专家使用发行版默认执行配置",
+      "description": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置",
       "type": "string"
     },
     "task": {

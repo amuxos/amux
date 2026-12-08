@@ -73,8 +73,10 @@ engine. If the Session selected a backend variant for that model, the Task
 tries that variant first. If the variant cannot be used by the child Profile,
 the Task tries the current model name, then keeps the caller's own resolution
 if that model cannot be used either. Without a runtime, a builtin shortcut uses its own
-launch preset; other profiles use the distribution's default builtin launch
-preset. An omitted model uses that preset's model when its runtime is inherited,
+launch preset. Other portable profiles inherit the submitting Session's engine;
+without a parent Session they use the distribution's default builtin launch
+preset. A resolved retry or existing persistent instance keeps its frozen engine.
+An omitted model uses the launch preset's model when its runtime is inherited,
 or the selected engine's native default when no model is configured. These
 defaults do not replace expert content, permission policy or native arguments.
 Runtime model suggestions are not an allowlist in the public distribution: an

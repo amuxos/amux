@@ -74,3 +74,21 @@ func TestSpecReasoningEffortWireField(t *testing.T) {
 		t.Fatalf("empty spec must omit reasoning_effort: %s", empty)
 	}
 }
+
+func TestSpecParentRuntimeCannotBeSuppliedByCaller(t *testing.T) {
+	var spec Spec
+	if err := json.Unmarshal([]byte(`{"agent":"team/reviewer","task":"x","parent_runtime":"claude","ParentRuntime":"claude"}`), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.ParentRuntime != "" {
+		t.Fatal("caller JSON supplied a trusted parent runtime")
+	}
+	spec.ParentRuntime = "claude"
+	encoded, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "claude") {
+		t.Fatalf("parent runtime default escaped into routed JSON: %s", encoded)
+	}
+}

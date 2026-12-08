@@ -2811,7 +2811,7 @@ amux task submit <task prompt> [flags]
 | `--profile` | `string` | `""` | agent profile ref to resolve before scheduling (overrides --agent) |
 | `--repo-dir` | `string` | `""` | repo cache dir for git-worktree workspace |
 | `--run-as` | `string` | `""` | run as an enrolled principal alias (resolved by amuxd) |
-| `--runtime` | `string` | `""` | Execution runtime adapter; omitted uses the builtin shortcut preset or the distribution default for other experts |
+| `--runtime` | `string` | `""` | Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent |
 | `--timeout` | `int` | `0` | task timeout in seconds (0 = runtime default) |
 | `--trusted-mode-ack` | `bool` | `true` | legacy no-op: long-lived secrets inject under weak isolation by default (v0.38) |
 | `--wait` | `bool` | `false` | block until the task finishes and print the result |

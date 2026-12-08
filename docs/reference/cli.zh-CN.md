@@ -2811,7 +2811,7 @@ amux task submit <task prompt> [flags]
 | `--profile` | `string` | `""` | 调度前解析的 Agent Profile 引用（覆盖 --agent） |
 | `--repo-dir` | `string` | `""` | git-worktree 工作区的仓库缓存目录 |
 | `--run-as` | `string` | `""` | 以已注册的 Principal 别名运行（由 amuxd 解析） |
-| `--runtime` | `string` | `""` | 执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，其他专家使用发行版默认执行配置 |
+| `--runtime` | `string` | `""` | 执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置 |
 | `--timeout` | `int` | `0` | 任务超时秒数（0 = Runtime 默认值） |
 | `--trusted-mode-ack` | `bool` | `true` | 旧版空操作：弱隔离下默认注入长期密钥（v0.38） |
 | `--wait` | `bool` | `false` | 阻塞至任务结束并打印结果 |

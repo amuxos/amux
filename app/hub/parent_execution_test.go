@@ -83,6 +83,60 @@ func TestRouterSubmitInheritsParentExecutionDefaults(t *testing.T) {
 	}
 }
 
+func TestRouterSubmitPortableExpertInheritsParentRuntime(t *testing.T) {
+	installScheduledPortableProfile(t)
+	for _, tc := range []struct {
+		name, agent, runtime, model, effort, wantRuntime, wantModel, wantEffort string
+	}{
+		{name: "portable expert", agent: "team/reporter", wantRuntime: "claude", wantModel: "parent-model", wantEffort: "high"},
+		{name: "explicit runtime", agent: "team/reporter", runtime: "codex", wantRuntime: "codex"},
+		{name: "builtin shortcut", agent: "builtin/codex", wantRuntime: "codex"},
+		{name: "raw engine", agent: "codex", wantRuntime: "codex"},
+		{name: "explicit model", agent: "team/reporter", model: "chosen-model", wantRuntime: "claude", wantModel: "chosen-model"},
+		{name: "explicit effort", agent: "team/reporter", effort: "low", wantRuntime: "claude", wantModel: "parent-model", wantEffort: "low"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var routed task.Spec
+			router := newParentExecutionRouter(t, parentExecutionHub(t, &routed, ""), func(spec *task.Spec) error {
+				return agentprofile.ResolveTaskSpec(spec, agentprofile.DefaultPackRegistryPath())
+			})
+			router.sched = &fakeScheduler{acquireFn: func(req registry.ScheduleRequest) (*registry.Placement, error) {
+				if req.AgentType != tc.wantRuntime {
+					t.Fatalf("scheduled engine = %q, want %q", req.AgentType, tc.wantRuntime)
+				}
+				return &registry.Placement{TargetID: "t1", ReservationId: "rsv1"}, nil
+			}}
+			submitForInheritance(t, router, task.Spec{Agent: tc.agent, Runtime: tc.runtime, Model: tc.model,
+				ReasoningEffort: tc.effort, Task: "do work", ParentSessionID: "parent-session"})
+			profile := routed.ResolvedProfile
+			if profile == nil || profile.RuntimeRef != tc.wantRuntime || profile.ConfiguredModel != tc.wantModel || profile.ReasoningEffort != tc.wantEffort {
+				t.Fatalf("routed profile = %+v, want %s/%s/%s", profile, tc.wantRuntime, tc.wantModel, tc.wantEffort)
+			}
+			if tc.agent == "team/reporter" && (profile.Namespace != "team" || profile.Name != "reporter") {
+				t.Fatalf("parent runtime replaced expert content: %+v", profile)
+			}
+			if routed.ParentRuntime != "" {
+				t.Fatal("parent runtime default crossed the wire instead of the resolved execution snapshot")
+			}
+		})
+	}
+}
+
+func TestRouterSubmitUnavailableParentModelKeepsInheritedRuntime(t *testing.T) {
+	installScheduledPortableProfile(t)
+	var routed task.Spec
+	router := newParentExecutionRouter(t, parentExecutionHub(t, &routed, ""), func(spec *task.Spec) error {
+		if spec.Model == "parent-model" {
+			return errors.New("parent model unavailable")
+		}
+		return agentprofile.ResolveTaskSpec(spec, agentprofile.DefaultPackRegistryPath())
+	})
+	submitForInheritance(t, router, task.Spec{Agent: "team/reporter", Task: "do work", ParentSessionID: "parent-session"})
+	if routed.ResolvedProfile.GetRuntimeRef() != "claude" || routed.Model != "" {
+		t.Fatalf("routed spec = %+v, want parent engine with its default model", routed)
+	}
+}
+
 func TestRouterSubmitDoesNotInheritAcrossEngines(t *testing.T) {
 	var resolved []task.Spec
 	var routed task.Spec

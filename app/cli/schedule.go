@@ -296,7 +296,7 @@ func newScheduleCreateTaskCmd() *cobra.Command {
 func registerScheduleTaskFlags(c *cobra.Command, flags *scheduleTaskFlags) {
 	c.Flags().StringArrayVar(&flags.extraArgs, "arg", nil, commandCatalog.Format(commandLocale(c), "task.arg"))
 	c.Flags().StringVar(&flags.agent, "agent", "", "agent profile ref or legacy agent type to run")
-	c.Flags().StringVar(&flags.runtime, "runtime", "", commandCatalog.Format(commandLocale(c), "mcp.task.runtime"))
+	c.Flags().StringVar(&flags.runtime, "runtime", "", commandCatalog.Format(commandLocale(c), "mcp.schedule.runtime"))
 	c.Flags().StringVar(&flags.model, "model", "", commandCatalog.Format(commandLocale(c), "mcp.schedule.model"))
 	c.Flags().StringVar(&flags.reasoningEffort, "reasoning-effort", "", commandCatalog.Format(commandLocale(c), "mcp.schedule.reasoning_effort"))
 	c.Flags().StringVar(&flags.taskPrompt, "task", "", "task prompt to run on each schedule fire")

@@ -24,7 +24,7 @@
     "other": "brief description of the expert purpose"
   },
   "profile.selection_guidance": {
-    "other": "Choose an expert by description and skills. runtime_required applies to direct session launches; Tasks and schedules can use the distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details."
+    "other": "Choose an expert by description and skills. runtime_required applies to direct session launches; portable experts in Session Tasks inherit the parent runtime, while standalone Tasks and schedules can use distribution launch defaults. Explicit runtime and model choices take precedence. Use profile_get for full content details."
   },
   "mcp.session.runtime": {
     "other": "Execution runtime adapter; required for external v2 profiles, optional for builtin shortcuts with amux caller defaults"
@@ -36,6 +36,9 @@
     "other": "Native execution arguments, including permission settings"
   },
   "mcp.task.runtime": {
+    "other": "Execution runtime adapter; omitted uses the builtin shortcut preset; portable experts inherit the parent session's engine or use the distribution default without a parent"
+  },
+  "mcp.schedule.runtime": {
     "other": "Execution runtime adapter; omitted uses the builtin shortcut preset or the distribution default for other experts"
   },
   "mcp.task.model": {

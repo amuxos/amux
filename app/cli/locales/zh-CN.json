@@ -24,7 +24,7 @@
     "other": "专家用途的简短说明"
   },
   "profile.selection_guidance": {
-    "other": "根据描述和技能选择专家。runtime_required 适用于直接启动会话；Task 和定时任务可以使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。"
+    "other": "根据描述和技能选择专家。runtime_required 适用于直接启动会话；会话内 Task 的可移植专家继承父运行时，独立 Task 和定时任务可使用发行版默认执行配置。显式指定的 runtime 和 model 优先。完整内容见 profile_get。"
   },
   "mcp.session.runtime": {
     "other": "执行 Runtime 适配器；外部 v2 专家必填，具有 amux 调用方默认值的 builtin 快捷入口可省略"
@@ -36,6 +36,9 @@
     "other": "原生执行参数，包含权限设置"
   },
   "mcp.task.runtime": {
+    "other": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，可移植专家继承父会话引擎，无父会话时使用发行版默认配置"
+  },
+  "mcp.schedule.runtime": {
     "other": "执行 Runtime 适配器；省略时使用 builtin 快捷入口预设，其他专家使用发行版默认执行配置"
   },
   "mcp.task.model": {
