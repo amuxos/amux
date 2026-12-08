@@ -990,6 +990,71 @@ func TestRunnerPersistentSleepsOnTerminalWithAgentSessionID(t *testing.T) {
 	}
 }
 
+// A follow-up arriving while its predecessor still owns the child must wait
+// before materializing credentials or starting another turn on that instance.
+func TestRunnerPersistentFollowupsWaitForCleanup(t *testing.T) {
+	started := make(chan *fakeChild, 8)
+	ctrl := &fakeController{onCreate: func(c *fakeChild) {
+		c.onSubmit = func(c *fakeChild, _ string) {
+			c.emit(agentSessionIDEvent("saved-conversation"))
+			started <- c
+		}
+	}}
+	r := newTestRunner(t, ctrl, 10*time.Second)
+	submit := func(instance string) string {
+		t.Helper()
+		run, err := r.Submit(Spec{Agent: "claude", Task: "work", Mode: ModePersistent, AgentInstanceID: instance}, "", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.ID
+	}
+	next := func(want string) *fakeChild {
+		t.Helper()
+		select {
+		case c := <-started:
+			if c.id != "child-"+want {
+				t.Fatalf("started %s, want child-%s", c.id, want)
+			}
+			return c
+		case <-time.After(2 * time.Second):
+			t.Fatalf("child for %s did not start", want)
+			return nil
+		}
+	}
+	finish := func(c *fakeChild, id string) {
+		t.Helper()
+		c.emit(agentText(`{"amux_task_result":{"status":"ok","summary":"done"}}`))
+		c.emit(turnDone("end_turn"))
+		if run := waitTerminal(t, r, id); run.Status != StatusSucceeded || !c.wasSleeping() {
+			t.Fatalf("task %s ended %s, sleeping=%v", id, run.Status, c.wasSleeping())
+		}
+	}
+
+	first := submit("shared")
+	active := next(first)
+	second := submit("shared")
+	cancelled := submit("shared")
+	last := submit("shared")
+	other := submit("independent")
+	finish(next(other), other)
+	if err := r.Cancel(cancelled); err != nil {
+		t.Fatal(err)
+	}
+	if run := waitTerminal(t, r, cancelled); run.Status != StatusCancelled || run.ChildSessionId != "" {
+		t.Fatalf("queued cancellation started a child or failed: %+v", run)
+	}
+	for _, id := range []string{second, last} {
+		run, err := r.Get(id)
+		if err != nil || run.Status != StatusPending || !run.StartedAt.IsZero() {
+			t.Fatalf("queued task %s: %+v, %v", id, run, err)
+		}
+	}
+	finish(active, first)
+	finish(next(second), second)
+	finish(next(last), last)
+}
+
 // TestRunnerPersistentFallsBackToTeardownWithoutAgentSessionID guards invariant 3:
 // a persistent task that never acquired a provider session id has nothing to
 // resume, so it falls back to the ephemeral teardown (kill + sandbox removal).

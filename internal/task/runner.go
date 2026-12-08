@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -224,20 +225,22 @@ type Runner struct {
 	opts     Options
 	resolver Resolver
 
-	mu     sync.Mutex
-	active map[string]*activeTask
+	mu            sync.Mutex
+	active        map[string]*activeTask
+	instanceQueue map[string][]*activeTask // admission order under mu
 }
 
 // activeTask holds the live control handles for an in-flight task. All TaskRun
 // mutations happen on the execute goroutine; cross-goroutine access (Subscribe,
 // Cancel, RespondPermission) only touches the mutex-guarded fields and channels.
 type activeTask struct {
-	id         string
-	instanceID string
-	ctx        context.Context
-	cancel     context.CancelCauseFunc
-	timer      *time.Timer
-	done       chan struct{}
+	id            string
+	instanceID    string
+	instanceReady chan struct{} // closed when this task owns the instance
+	ctx           context.Context
+	cancel        context.CancelCauseFunc
+	timer         *time.Timer
+	done          chan struct{}
 
 	permResp chan PermissionResponse
 
@@ -266,7 +269,7 @@ func NewRunner(opts Options) (*Runner, error) {
 	if opts.Creds == nil {
 		opts.Creds = NoCredentials{}
 	}
-	return &Runner{opts: opts, active: map[string]*activeTask{}}, nil
+	return &Runner{opts: opts, active: map[string]*activeTask{}, instanceQueue: make(map[string][]*activeTask)}, nil
 }
 
 // RecoverOrphans marks tasks left in a non-terminal state by a previous process
@@ -363,6 +366,14 @@ func (r *Runner) Submit(spec Spec, launchID, actorToken string, actorTokenExpire
 	at.timer = time.AfterFunc(r.timeout(spec), func() { cancel(errTaskTimedOut) })
 	r.mu.Lock()
 	r.active[run.ID] = at
+	if at.instanceID != "" {
+		at.instanceReady = make(chan struct{})
+		queue := append(r.instanceQueue[at.instanceID], at)
+		r.instanceQueue[at.instanceID] = queue
+		if len(queue) == 1 {
+			close(at.instanceReady)
+		}
+	}
 	r.mu.Unlock()
 
 	// Return a copy so the caller cannot observe later mutations through the pointer.
@@ -670,6 +681,19 @@ func (r *Runner) publish(at *activeTask, ev TaskEvent) {
 
 func (r *Runner) execute(at *activeTask, run *TaskRun, spec Spec, actor actorCredential) {
 	defer r.finish(at)
+
+	// Preparation and terminal cleanup both touch the same instance sandbox
+	// and child. Own the whole lifecycle, including sleep, before handing off.
+	if at.instanceReady != nil {
+		select {
+		case <-at.instanceReady:
+		case <-at.ctx.Done():
+		}
+		if at.ctx.Err() != nil {
+			r.finalize(at, run, cancellationStatus(at), cancellationError(at), nil)
+			return
+		}
+	}
 
 	r.setStatus(at, run, StatusPreparing)
 
@@ -1292,6 +1316,19 @@ func (r *Runner) finish(at *activeTask) {
 	at.cancel(errTaskFinished)
 	r.mu.Lock()
 	delete(r.active, at.id)
+	if at.instanceReady != nil {
+		queue := r.instanceQueue[at.instanceID]
+		index := slices.Index(queue, at)
+		queue = slices.Delete(queue, index, index+1)
+		if len(queue) == 0 {
+			delete(r.instanceQueue, at.instanceID)
+		} else {
+			r.instanceQueue[at.instanceID] = queue
+			if index == 0 {
+				close(queue[0].instanceReady)
+			}
+		}
+	}
 	r.mu.Unlock()
 	close(at.done) // wakes subscriber pumps so they drain the log and close
 }
