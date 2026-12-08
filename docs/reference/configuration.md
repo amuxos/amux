@@ -100,7 +100,7 @@ amux system config unset <key>
 | `runtime.session_reclaim.local.sleep_after_seconds` | integer seconds | 0 | 0 or >=60 | Yes | Automatic sleep threshold for local Sessions. |
 | `runtime.session_reclaim.local.archive_after_seconds` | integer seconds | 0 | 0 or >=60 | Yes | Automatic archive threshold for local Sessions. |
 | `runtime.session_reclaim.local.prune_after_seconds` | integer seconds | 0 | 0 or >=60 | Yes | Automatic deletion threshold for local Sessions. |
-| `runtime.session_reclaim.feishu.sleep_after_seconds` | integer seconds | 172800 (48 hours) | 0 or >=60 | Yes | Automatic sleep threshold for Feishu Sessions. |
+| `runtime.session_reclaim.feishu.sleep_after_seconds` | integer seconds | 14400 (4 hours) | 0 or >=60 | Yes | Automatic sleep threshold for Feishu Sessions. |
 | `runtime.session_reclaim.feishu.archive_after_seconds` | integer seconds | 0 | 0 or >=60 | Yes | Automatic archive threshold for Feishu Sessions; disabled by default, enabled by an explicit positive value. |
 | `runtime.session_reclaim.feishu.prune_after_seconds` | integer seconds | 0 | 0 or >=60 | Yes | Threshold for automatically deleting local Feishu Session records and replay; disabled by default, enabled by an explicit positive value. Feishu messages are preserved. |
 

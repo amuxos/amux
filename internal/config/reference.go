@@ -90,7 +90,7 @@ var configOptions = distributionConfigOptions([]ConfigOption{
 	{Section: "Session 回收", Key: "runtime.session_reclaim.local.sleep_after_seconds", Type: "integer seconds", Default: "0", Constraints: "0 或 >=60", Description: "本地 Session 自动休眠阈值。", Managed: true},
 	{Section: "Session 回收", Key: "runtime.session_reclaim.local.archive_after_seconds", Type: "integer seconds", Default: "0", Constraints: "0 或 >=60", Description: "本地 Session 自动归档阈值。", Managed: true},
 	{Section: "Session 回收", Key: "runtime.session_reclaim.local.prune_after_seconds", Type: "integer seconds", Default: "0", Constraints: "0 或 >=60", Description: "本地 Session 自动删除阈值。", Managed: true},
-	{Section: "Session 回收", Key: "runtime.session_reclaim.feishu.sleep_after_seconds", Type: "integer seconds", Default: "172800（48 小时）", Constraints: "0 或 >=60", Description: "飞书 Session 自动休眠阈值。", Managed: true},
+	{Section: "Session 回收", Key: "runtime.session_reclaim.feishu.sleep_after_seconds", Type: "integer seconds", Default: "14400（4 小时）", Constraints: "0 或 >=60", Description: "飞书 Session 自动休眠阈值。", Managed: true},
 	{Section: "Session 回收", Key: "runtime.session_reclaim.feishu.archive_after_seconds", Type: "integer seconds", Default: "0", Constraints: "0 或 >=60", Description: "飞书 Session 自动归档阈值；默认关闭，显式正值可开启。", Managed: true},
 	{Section: "Session 回收", Key: "runtime.session_reclaim.feishu.prune_after_seconds", Type: "integer seconds", Default: "0", Constraints: "0 或 >=60", Description: "飞书 Session 自动删除本地记录与 replay 的阈值；默认关闭，显式正值可开启，不会删除飞书消息。", Managed: true},
 

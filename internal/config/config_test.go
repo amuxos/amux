@@ -1103,7 +1103,7 @@ func TestGetSessionReclaimFeishuDefaults(t *testing.T) {
 	if !cfg.Enabled {
 		t.Fatal("Enabled default should be true")
 	}
-	if cfg.Feishu.SleepAfterSeconds != 172800 || cfg.Feishu.ArchiveAfterSeconds != 0 || cfg.Feishu.PruneAfterSeconds != 0 {
+	if cfg.Feishu.SleepAfterSeconds != 14400 || cfg.Feishu.ArchiveAfterSeconds != 0 || cfg.Feishu.PruneAfterSeconds != 0 {
 		t.Fatalf("feishu defaults wrong: %+v", cfg.Feishu)
 	}
 	if cfg.Local.SleepAfterSeconds != 0 || cfg.Local.ArchiveAfterSeconds != 0 || cfg.Local.PruneAfterSeconds != 0 {

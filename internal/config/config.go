@@ -1113,7 +1113,7 @@ type SessionReclaimConfig struct {
 
 const (
 	defaultReclaimSweepIntervalSeconds = 600
-	defaultFeishuSleepAfterSeconds     = 172800 // 48h
+	defaultFeishuSleepAfterSeconds     = 14400 // 4h
 	defaultFeishuArchiveAfterSeconds   = 0
 	defaultFeishuPruneAfterSeconds     = 0
 	minReclaimStageSeconds             = 60 // mirrors session.MinIdleTimeoutSeconds
