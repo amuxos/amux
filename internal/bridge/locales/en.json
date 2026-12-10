@@ -2,6 +2,9 @@
   "session.placement.unavailable": {
     "other": "Cannot place this isolated session on its Runtime (%s)."
   },
+  "session.private.owner_command": {
+    "other": "Only the bot owner can use this command here. Send a regular message to start a private isolated conversation."
+  },
   "workspace.topic": {
     "other": "View an active topic"
   },

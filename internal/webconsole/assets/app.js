@@ -98,7 +98,7 @@
   function routeFromHash(hash) {
     const text = String(hash || '').replace(/^#\/?/, '');
     const [page, query] = text.split('?');
-    const allowed = ['overview', 'sessions', 'session', 'tasks', 'task', 'instances', 'instance', 'schedules', 'schedule', 'bots', 'groups', 'profiles', 'profile', 'packs', 'credentials', 'settings', 'workspace'];
+    const allowed = ['overview', 'sessions', 'session', 'tasks', 'task', 'instances', 'instance', 'schedules', 'schedule', 'bots', 'groups', 'profiles', 'profile', 'packs', 'credentials', 'settings', 'workspace', 'isolated-usage'];
     return { page: allowed.includes(page) ? page : 'overview', params: Object.fromEntries(new URLSearchParams(query || '')) };
   }
   class APIError extends Error {
@@ -116,11 +116,12 @@
     routeError: null, busy: false, generation: 0, timeline: new Map(), streams: null, modal: null, navOpen: false,
     expiryTimer: null, tickTimer: null
   };
-  const navGroups = [['operations', ['overview', 'sessions', 'tasks', 'instances', 'schedules']], ['connectionsGroup', ['workspace', 'bots', 'groups']], ['resources', ['profiles', 'packs']], ['system', ['credentials', 'settings']]];
+  const navGroups = [['operations', ['overview', 'sessions', 'tasks', 'instances', 'schedules']], ['connectionsGroup', ['workspace', 'bots', 'groups', 'isolated-usage']], ['resources', ['profiles', 'packs']], ['system', ['credentials', 'settings']]];
   const pageKeys = { task: 'tasks', instance: 'instances', profile: 'profiles', session: 'sessions', schedule: 'schedules' };
   const detailKeys = { task: 'taskDetail', instance: 'instanceDetail', profile: 'profileDetail', session: 'session', schedule: 'schedule' };
   const icons = {
     workspace: 'M3 4h18v15H3z M6 9l3 3-3 3 M12 15h5',
+    'isolated-usage': 'M4 4v16h16 M8 16v-4 M13 16V8 M18 16V5',
     overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     sessions: 'M4 4h16v12H9l-5 4z M8 8h8 M8 12h5', tasks: 'm12 3 10 5-10 5L2 8z M3 13l9 5 9-5 M3 18l9 5 9-5',
     instances: 'M8 3h8v7H8z M3 16h7v5H3z M14 16h7v5h-7z M12 10v3 M6 16v-3h12v3',
@@ -477,11 +478,18 @@
     if (!host) return;
     const snapshot = state.cache.get(cacheKey()) || null;
     if (state.loading && !snapshot) { host.replaceChildren(e('div', { class: 'empty', role: 'status' }, e('span', { class: 'loading-mark' }), e('p', { text: t('loading') }))); return; }
+    if (state.route.page === 'isolated-usage' && state.routeError?.status === 403) {
+      const { profile } = state.route.params;
+      host.replaceChildren(title('isolated-usage', profile, [button('switchBot', () => navigate('isolated-usage'), 'quiet'), refreshButton()]),
+        e('div', { class: 'banner warn', role: 'alert' }, e('p', { class: 'grow', text: t('isolatedUsageOwner') }),
+          button('workspace', () => navigate('workspace', { profile }), 'primary')));
+      return;
+    }
     if (state.routeError && (!snapshot || state.route.page === 'workspace' || [401, 403, 404].includes(state.routeError.status))) {
       host.replaceChildren(title(pageKeys[state.route.page] || state.route.page), e('div', { class: 'banner bad', role: 'alert' }, e('div', { class: 'grow' }, e('strong', { text: t('unavailable') }), e('p', { text: errorMessage(state.routeError) })), button('retry', () => loadRoute(), '', 'refresh'))); return;
     }
     const page = state.route.page;
-    const renders = { workspace: renderWorkspace, overview: renderOverview, sessions: renderSessions, session: renderSession, tasks: renderTasks, task: renderTask, instances: renderInstances, instance: renderInstance, schedules: renderSchedules, schedule: renderSchedule, bots: renderBots, groups: renderGroups, profiles: renderProfiles, profile: renderProfile, packs: renderPacks, credentials: renderCredentials, settings: renderSettings };
+    const renders = { workspace: renderWorkspace, 'isolated-usage': renderIsolatedUsage, overview: renderOverview, sessions: renderSessions, session: renderSession, tasks: renderTasks, task: renderTask, instances: renderInstances, instance: renderInstance, schedules: renderSchedules, schedule: renderSchedule, bots: renderBots, groups: renderGroups, profiles: renderProfiles, profile: renderProfile, packs: renderPacks, credentials: renderCredentials, settings: renderSettings };
     const content = renders[page](snapshot || {});
     replace(host, warnings(snapshot), state.routeError ? e('div', { class: 'banner warn', role: 'status' }, e('div', { class: 'grow' }, e('strong', { text: t('staleData') }), e('p', { text: errorMessage(state.routeError) })), button('retry', () => loadRoute(), '', 'refresh')) : null, state.loading ? e('div', { class: 'rail', role: 'status' }, e('span', { class: 'loading-mark' }), t('loading')) : null, content);
     if (page === 'session') drawTimeline();
@@ -499,6 +507,7 @@
   async function loadRoute() {
     if (!state.authenticated) return;
     closeStream(); const generation = ++state.generation;
+    if (state.route.page === 'isolated-usage') state.cache.delete(cacheKey());
     state.loading = true; state.routeError = null; render();
     try {
       const { view, find, ...params } = state.route.params;
@@ -1338,13 +1347,86 @@
   // Bots, chats, profiles, packs, credentials and settings.
   // ---------------------------------------------------------------------------
   const botRestartCommand = snapshot => snapshot.restart_command || 'amux system restart';
+  const usageMetrics = [
+    ['usageNewSessions', 'new_sessions', 'sessions'], ['usageActiveUsers', 'active_users', 'user'],
+    ['usageActiveSessions', 'active_sessions', 'groups'], ['usageInputs', 'inputs', 'tasks']
+  ];
+  const usageTones = { no_data: '', partial: 'warn', in_progress: 'blue', settling: 'blue', settled: 'good' };
+  function usageStatus(state) {
+    return chip(t('usageState.' + (own(usageTones, state) ? state : 'no_data')), usageTones[state]);
+  }
+  function usageWeekLabel(week) {
+    const sunday = new Date(week.end + 'T00:00:00Z');
+    sunday.setUTCDate(sunday.getUTCDate() - 1);
+    return t('usageWeekRange', { start: week.start, end: sunday.toISOString().slice(0, 10) });
+  }
+  function renderIsolatedUsage(snapshot) {
+    const page = 'isolated-usage';
+    const { profile, scope = 'all', week: selected } = state.route.params;
+    if (!profile) {
+      return [title(page, 'isolatedUsageChoose', refreshButton()), renderWorkspaceBotList(snapshot, page)];
+    }
+    const weeks = list(snapshot.usage, 'weeks');
+    const week = weeks.find(row => row.start === selected) || weeks.slice(1).find(row => row.state !== 'no_data') || weeks[0];
+    const heading = title(page, snapshot.usage ? profile + ' · ' + snapshot.usage.timezone : profile, [button('switchBot', () => navigate(page), 'quiet'), refreshButton()]);
+    if (!week) return [heading, empty('usageState.no_data', 'usageNoDataHint')];
+    const num = new Intl.NumberFormat(language());
+    const count = value => value == null ? dash() : num.format(value);
+    const hasData = week.state !== 'no_data';
+    const previous = weeks[weeks.indexOf(week) + 1];
+    const compare = week.state === 'settled' && previous?.state === 'settled';
+    const signed = new Intl.NumberFormat(language(), { signDisplay: 'always' });
+    const timestamp = value => new Intl.DateTimeFormat(language(), {
+      dateStyle: 'short', timeStyle: 'short', timeZone: snapshot.usage.timezone
+    }).format(value * 1000);
+    const controls = e('div', { class: 'filterbar' },
+      selectOptions(weeks.map(row => ({ value: row.start, label: usageWeekLabel(row) })), week.start, value => navigate(page, { profile, scope, week: value }), { 'aria-label': t('usageWeek') }),
+      selectOptions(['all', 'group', 'private'].map(value => ({ value, label: t('usageScope.' + value) })), scope, value => navigate(page, { profile, scope: value, week: week.start }), { 'aria-label': t('usageScope') }),
+      usageStatus(week.state));
+    const stats = e('div', { class: 'stats' }, usageMetrics.map(([key, metric, glyph]) =>
+      e('div', { class: 'stat' }, e('div', { class: 'metric-label' }, icon(glyph, 15), t(key)),
+        e('strong', {}, count(hasData ? week[metric] : null)),
+        compare ? e('p', { text: t('usageCompare', { change: signed.format(week[metric] - previous[metric]) }) }) : null)));
+    const daily = week.daily_active || [];
+    const max = Math.max(1, ...daily.filter(value => value != null));
+    const date = new Intl.DateTimeFormat(language(), { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const chart = section('usageDaily', e('div', { class: 'panel-body usage-chart' }, daily.map((value, index) => {
+      const day = new Date(week.start + 'T00:00:00Z');
+      day.setUTCDate(day.getUTCDate() + index);
+      return e('div', { class: 'usage-chart-row' }, e('span', { text: date.format(day) }),
+        value == null ? e('span') : e('meter', { min: 0, max, value, 'aria-label': date.format(day) }), e('strong', {}, count(value)));
+    })));
+    const [one, two, three] = week.participants || [0, 0, 0];
+    const multi = two + three;
+    const total = one + multi;
+    const percent = new Intl.NumberFormat(language(), { style: 'percent', maximumFractionDigits: 1 });
+    const participants = scope !== 'private' ? section('usageParticipants', e('div', { class: 'panel-body' }, definition([
+      ['usageParticipantOne', count(hasData ? one : null)], ['usageParticipantTwo', count(hasData ? two : null)], ['usageParticipantThree', count(hasData ? three : null)],
+      ['usageCollaborativeShare', total ? t('usageCollaborativeCount', { percent: percent.format(multi / total), count: num.format(multi), total: num.format(total) }) : dash()]
+    ]))) : null;
+    const trend = section('usageTrend', dataTable([
+      { key: 'usageWeek', render: row => linkTo(usageWeekLabel(row), page, { profile, scope, week: row.start }) },
+      { key: 'status', render: row => usageStatus(row.state) },
+      ...usageMetrics.map(([key, metric]) => ({ key, render: row => count(row.state === 'no_data' ? null : row[metric]) }))
+    ], weeks.slice(0, 8)), null, 'usage-trend');
+    return [heading, controls, stats,
+      hasData ? e('p', { class: 'cell-sub usage-coverage', text: [
+        t('usageCoverage', { from: timestamp(week.covered_from), to: timestamp(week.covered_to) }),
+        t('usageSnapshot', { time: timestamp(week.updated_at) })
+      ].join(' · ') }) : empty('usageState.no_data', 'usageNoDataHint', true),
+      e('div', { class: participants ? 'overview-grid' : '' }, chart, participants), trend];
+  }
+  function renderWorkspaceBotList(snapshot, page) {
+    const bots = list(snapshot, 'bots').filter(row => row.status === 'running');
+    return bots.length ? section('chooseBot', bots.map(bot => e('div', { class: 'run-row' },
+      icon('bots'), e('div', { class: 'grow' }, e('h3', { text: display(bot) }), e('p', { class: 'mono', text: bot.profile })),
+      button('open', () => navigate(page, { profile: bot.profile }), 'small')))) : empty('noRunningBots', 'connectBotHint');
+  }
   function renderWorkspace(snapshot) {
     root.clearTimeout(state.workspaceTimer);
     const profile = state.route.params.profile;
     if (!profile) {
-      const bots = list(snapshot, 'bots').filter(row => row.status === 'running');
-      return [title('workspace', 'workspaceDesc', refreshButton()), bots.length ? section('chooseBot', bots.map(bot => e('div', { class: 'run-row' },
-        icon('bots'), e('div', { class: 'grow' }, e('h3', { text: display(bot) }), e('p', { class: 'mono', text: bot.profile })), button('open', () => navigate('workspace', { profile: bot.profile }), 'small')))) : empty('noRunningBots', 'connectBotHint'), button('bots', () => navigate('bots'), 'quiet')];
+      return [title('workspace', 'workspaceDesc', refreshButton()), renderWorkspaceBotList(snapshot, 'workspace'), button('bots', () => navigate('bots'), 'quiet')];
     }
     const generation = state.generation;
     const current = () => generation === state.generation && state.authenticated && state.route.page === 'workspace' && state.route.params.profile === profile;
@@ -1391,6 +1473,7 @@
     const chat = state.route.params.chat_id;
     if (snapshot.can_open_group) {
       actions.push(chat ? button('groupWorkspace', () => perform('group', { chat_id: chat, revision: snapshot.revision }), 'primary') : button('groupWorkspaces', () => navigate('groups', { profile }), 'quiet'));
+      actions.push(button('isolated-usage', () => navigate('isolated-usage', { profile }), 'quiet'));
     }
     if (snapshot.state === 'connected') actions.push(button('workspaceHome', () => perform('home', { revision: snapshot.revision })));
     if (snapshot.state === 'connected' || snapshot.state === 'pending') actions.push(button('disconnectBrowser', () => perform('disconnect'), 'quiet'));

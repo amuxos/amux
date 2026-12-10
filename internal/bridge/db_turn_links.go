@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
 	_ "modernc.org/sqlite"
 )
 
@@ -26,21 +27,58 @@ func (b *bridgeDB) RecordTurnLinks(links []TurnLink) error {
 		if at.IsZero() {
 			at = time.Now()
 		}
+		var usageAt int64
+		if link.usageEventKey != "" {
+			usageAt = at.Unix()
+		}
 		if _, err := tx.Exec(`
 			INSERT INTO feishu_turn_links
-				(bridge_id, root_msg_id, message_id, open_id, target_id, session_id, session_name, launch_id, turn_id, submitted_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				(bridge_id, root_msg_id, message_id, open_id, target_id, session_id, session_name, launch_id, turn_id, submitted_at,
+				 usage_event_key, usage_session_key, usage_accepted_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(bridge_id, message_id) DO UPDATE SET
 				root_msg_id=excluded.root_msg_id, open_id=excluded.open_id, target_id=excluded.target_id,
 				session_id=excluded.session_id, session_name=excluded.session_name,
 				launch_id=excluded.launch_id, turn_id=excluded.turn_id,
-				submitted_at=excluded.submitted_at`,
+				submitted_at=excluded.submitted_at,
+				usage_event_key=CASE WHEN usage_accepted_at=0 THEN excluded.usage_event_key ELSE usage_event_key END,
+				usage_session_key=CASE WHEN usage_accepted_at=0 THEN excluded.usage_session_key ELSE usage_session_key END,
+				usage_accepted_at=CASE WHEN usage_accepted_at=0 THEN excluded.usage_accepted_at ELSE usage_accepted_at END`,
 			link.BridgeID, link.RootMsgID, link.MessageID, link.OpenID, link.TargetID, link.SessionID,
-			link.SessionName, link.LaunchID, link.TurnID, at.Unix()); err != nil {
+			link.SessionName, link.LaunchID, link.TurnID, at.Unix(), link.usageEventKey, link.usageSessionKey, usageAt); err != nil {
 			return err
+		}
+		if link.usageUserKey != "" {
+			link.recordUsageReceipt(tx, at)
 		}
 	}
 	return tx.Commit()
+}
+
+func (link TurnLink) recordUsageReceipt(tx *sql.Tx, at time.Time) {
+	// The first durable acknowledgement wins, even after queue promotion,
+	// callback retransmission, or loss of the pre-submit statistics write.
+	_, err := tx.Exec(`INSERT INTO feishu_usage_events
+		(event_key,bridge_id,scope,kind,started_at,occurred_at,session_key,user_key)
+		SELECT usage_event_key,bridge_id,?,'input',?,usage_accepted_at,usage_session_key,?
+		FROM feishu_turn_links WHERE bridge_id=? AND message_id=? AND usage_event_key=?
+		ON CONFLICT(event_key) DO UPDATE SET occurred_at=excluded.occurred_at,session_key=excluded.session_key
+		WHERE occurred_at=0`,
+		link.usageScope, at.Unix(), link.usageUserKey, link.BridgeID, link.MessageID, link.usageEventKey)
+	if err != nil {
+		// The hourly job can reconcile a still-pending fact from this receipt.
+		log.Warn().Err(err).Msg("bridge: finalize isolated usage receipt")
+		return
+	}
+	// A duplicate ack pointing to another Session is an integrity gap.
+	_, err = tx.Exec(`INSERT OR IGNORE INTO feishu_usage_events
+		(event_key,bridge_id,scope,kind,started_at,session_key,user_key)
+		SELECT 'conflict:' || usage_event_key,bridge_id,?,'gap',?,'',''
+		FROM feishu_turn_links WHERE bridge_id=? AND message_id=? AND usage_event_key=? AND usage_session_key<>?`,
+		link.usageScope, at.Unix(), link.BridgeID, link.MessageID, link.usageEventKey, link.usageSessionKey)
+	if err != nil {
+		log.Warn().Err(err).Msg("bridge: mark conflicting isolated usage receipt")
+	}
 }
 
 // LookupTurnLinks opens the Bridge DB in read-only mode and returns durable

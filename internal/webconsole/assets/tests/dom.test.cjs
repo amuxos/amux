@@ -101,6 +101,39 @@ function mount(env, page, snapshot, params = {}) {
 }
 const findButton = (env, text) => env.document.querySelectorAll('button').find(b => b.textContent === text);
 
+test('isolated usage shows the latest collected week and keeps unknown days distinct from zero', async () => {
+  const env = environment();
+  const start = '2026-11-30';
+  const coverage = { covered_from: 1795968000, covered_to: 1796572800, updated_at: 1796800000 };
+  const report = { usage: { timezone: 'Asia/Shanghai', weeks: [
+    { start: '2026-12-07', end: '2026-12-14', state: 'no_data', daily_active: Array(7).fill(null) },
+    { start, end: '2026-12-07', state: 'settled', ...coverage, new_sessions: 2, active_users: 2, active_sessions: 2, inputs: 4,
+      daily_active: [2, 0, 1, null, null, null, null], participants: [0, 1, 0] },
+  ] } };
+  const params = { profile: 'bot1' };
+  mount(env, 'isolated-usage', report, params);
+  const page = env.document.getElementById('page');
+  assert.equal(page.querySelector('[aria-label="Week"]').value, start);
+  assert.match(page.textContent, /100% · 1\/1/);
+  assert.equal(page.querySelectorAll('meter').length, 3);
+  assert.equal(page.querySelectorAll('.usage-chart-row strong')[1].textContent, '0');
+  assert.equal(page.querySelectorAll('.usage-chart-row strong')[3].textContent, '—');
+  const scope = page.querySelectorAll('select').find(select => select.getAttribute('aria-label') === 'Entry point');
+  await scope.fire('change', { target: { value: 'private' } });
+  assert.equal(env.window.location.hash, '#isolated-usage?profile=bot1&scope=private&week=2026-11-30');
+
+  env.app.state.language = 'zh-CN';
+  mount(env, 'isolated-usage', report, { ...params, scope: 'private', week: '2026-12-07' });
+  const localized = env.document.getElementById('page');
+  assert.match(localized.textContent, /尚无采集数据/);
+  assert.doesNotMatch(localized.textContent, /群话题参与人数|多人活跃会话占比/);
+  env.app.state.routeError = { status: 403 };
+  env.app.render();
+  const denied = env.document.getElementById('page');
+  assert.match(denied.textContent, /负责人的私聊/);
+  assert.doesNotMatch(denied.textContent, /有效人工输入数/);
+});
+
 test('all pages render real snapshots without array/null coercion or script injection', () => {
   const env = environment();
   const session = env.fixture.sessions.sessions[0];

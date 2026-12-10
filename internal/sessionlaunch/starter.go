@@ -50,13 +50,17 @@ type WorkspaceRequest struct {
 
 // SessionRef is the normalized identity returned by Run.
 type SessionRef struct {
-	TargetID       string
-	Name           string
-	AgentProfile   string
-	AgentType      string
-	EffectiveModel string
-	Cwd            string
-	State          string
+	TargetID         string
+	ID               string
+	CreatedAt        int64
+	LaunchID         string
+	IsolationBackend string
+	Name             string
+	AgentProfile     string
+	AgentType        string
+	EffectiveModel   string
+	Cwd              string
+	State            string
 	// Warnings carries non-fatal launch findings (e.g. an expiring provider
 	// credential) so callers can surface them; the session still started.
 	Warnings []string
@@ -166,14 +170,18 @@ func (s *starter) Start(ctx context.Context, req StartRequest) (SessionRef, erro
 	}
 
 	return SessionRef{
-		TargetID:       req.TargetID,
-		Name:           out.Session.Name,
-		AgentProfile:   fallback(out.Session.AgentProfile, req.Launch.AgentProfile),
-		AgentType:      fallback(out.Session.AgentType, req.Launch.AgentType),
-		EffectiveModel: fallback(out.Session.EffectiveModel, req.Launch.Model),
-		Cwd:            fallback(out.Session.Cwd, req.Workspace.Cwd),
-		State:          out.Session.State,
-		Warnings:       out.Warnings,
+		TargetID:         req.TargetID,
+		ID:               out.Session.GetId(),
+		CreatedAt:        out.Session.GetCreatedAt(),
+		LaunchID:         out.Session.GetLaunchId(),
+		IsolationBackend: out.Session.GetExecutionIdentity().GetIsolationBackend(),
+		Name:             out.Session.Name,
+		AgentProfile:     fallback(out.Session.AgentProfile, req.Launch.AgentProfile),
+		AgentType:        fallback(out.Session.AgentType, req.Launch.AgentType),
+		EffectiveModel:   fallback(out.Session.EffectiveModel, req.Launch.Model),
+		Cwd:              fallback(out.Session.Cwd, req.Workspace.Cwd),
+		State:            out.Session.State,
+		Warnings:         out.Warnings,
 	}, nil
 }
 

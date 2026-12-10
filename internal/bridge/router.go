@@ -362,7 +362,7 @@ func (b *Bridge) routeToSessionInChatWithMentionOptions(ctx context.Context, cha
 		// Keep the per-topic route lock through the first root-bearing Submit.
 		// Otherwise a concurrent input can observe the persisted delivery flag
 		// as false and enqueue a second copy of the root before this RPC returns.
-		_, err := b.submitToSessionForMessages(ctx, chat, input, compactTurnInputRefs(notificationOpenID, msgID))
+		_, err := b.submitToSessionForMessages(ctx, chat, input, usageInputRefs(ctx, notificationOpenID, msgID))
 		if err != nil {
 			b.setTurnActive(chat.RootMsgID, false)
 		}
@@ -370,7 +370,7 @@ func (b *Bridge) routeToSessionInChatWithMentionOptions(ctx context.Context, cha
 		return err
 	}
 	unlock()
-	if _, err := b.submitToSessionForMessages(ctx, chat, input, compactTurnInputRefs(notificationOpenID, msgID)); err != nil {
+	if _, err := b.submitToSessionForMessages(ctx, chat, input, usageInputRefs(ctx, notificationOpenID, msgID)); err != nil {
 		b.setTurnActive(chat.RootMsgID, false)
 		return err
 	}
@@ -557,11 +557,12 @@ type botSessionInput struct {
 // live stream under the same route lock used by restart reconciliation.
 
 type bindThreadOptions struct {
-	Action       string
-	NoticeText   string
-	DisplayTitle string
-	SkipNotice   bool
-	EntrySource  string
+	Action        string
+	NoticeText    string
+	DisplayTitle  string
+	SkipNotice    bool
+	EntrySource   string
+	usageCreation *usageCreation
 }
 
 type topicRunRequest struct {

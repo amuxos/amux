@@ -107,7 +107,7 @@ func (b *Bridge) bindResolvedThreadWithOptions(ctx context.Context, chatID, root
 	if existing != nil && existing.RootMsgID == rootMsgID {
 		return b.notifyThread(ctx, rootMsgID, fmt.Sprintf("已经绑定到 session: %s/%s", resolved.TargetName, resolved.SessionName))
 	}
-	if err := b.db.UpsertChat(LarkChat{BridgeId: b.currentBridgeId(), ChatID: chatID, RootMsgID: rootMsgID, ThreadID: rootMsgID, OpenId: openID, TargetID: resolved.TargetID, TargetName: resolved.TargetName, SessionName: resolved.SessionName, AgentProfile: resolved.AgentProfile, AgentType: resolved.AgentType, EffectiveModel: resolved.EffectiveModel, DisplayTitle: opts.DisplayTitle, EntrySource: opts.EntrySource}); err != nil {
+	if err := b.db.UpsertChat(LarkChat{BridgeId: b.currentBridgeId(), ChatID: chatID, RootMsgID: rootMsgID, ThreadID: rootMsgID, OpenId: openID, TargetID: resolved.TargetID, TargetName: resolved.TargetName, SessionName: resolved.SessionName, AgentProfile: resolved.AgentProfile, AgentType: resolved.AgentType, EffectiveModel: resolved.EffectiveModel, DisplayTitle: opts.DisplayTitle, EntrySource: opts.EntrySource, usageCreation: opts.usageCreation}); err != nil {
 		return err
 	}
 	if existing != nil && existing.RootMsgID != rootMsgID {
@@ -312,6 +312,10 @@ func (b *Bridge) runFeishuSession(ctx context.Context, rootMsgID, chatID, messag
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	var usageEvents []usageEvent
+	if policy.isolationRequired && messageAuthorOpenID == executionActorOpenID {
+		usageEvents = b.stageUsageLaunch(ctx, messageAuthorOpenID, identity.LaunchID)
+	}
 	res, err = b.sessionStarter.Start(runCtx, sessionlaunch.StartRequest{TargetID: targetID, Name: sessionName, Launch: launch, Workspace: sessionlaunch.WorkspaceRequest{Cwd: cwd, Source: "feishu", Scope: b.feishuWorkspaceScope(chatID, messageAuthorOpenID)}, IdleTimeoutSeconds: idleTimeout, ExecutionIdentity: identity.Identity, LaunchID: identity.LaunchID, AgentActorToken: identity.ActorToken, AgentActorTokenExpiresAt: identity.ActorTokenExpiresAt, SystemInstructions: b.sessionStartInstructions()})
 	if err != nil {
 		// A lost Run response can follow a successful launch. Only adopt the
@@ -320,9 +324,11 @@ func (b *Bridge) runFeishuSession(ctx context.Context, rootMsgID, chatID, messag
 		if identity.LaunchID != "" && errors.As(err, &startErr) && (startErr.Kind == sessionlaunch.ErrorRoute || startErr.Kind == sessionlaunch.ErrorInvalidResponse) {
 			sess, lookupErr := b.groupWatchSession(ctx, targetID, sessionName)
 			if lookupErr == nil && sess != nil && sess.LaunchId == identity.LaunchID && sess.GetExecutionIdentity().GetEffectivePrincipalId() == identity.Identity.GetEffectivePrincipalId() {
-				return sessionlaunch.SessionRef{TargetID: targetID, Name: sess.Name, AgentProfile: sess.AgentProfile, AgentType: sess.AgentType, EffectiveModel: sess.EffectiveModel}, true, nil
+				return sessionlaunch.SessionRef{TargetID: targetID, Name: sess.Name, AgentProfile: sess.AgentProfile, AgentType: sess.AgentType, EffectiveModel: sess.EffectiveModel,
+					ID: sess.GetId(), CreatedAt: sess.GetCreatedAt(), LaunchID: sess.GetLaunchId(), IsolationBackend: sess.GetExecutionIdentity().GetIsolationBackend()}, true, nil
 			}
 		}
+		b.discardRejectedUsage(ctx, usageEvents, err)
 		return res, false, b.notifyThread(ctx, rootMsgID, feishuSessionStartFailureNotice(err, identity.Identity.GetEffectivePrincipalId()))
 	}
 	for _, warning := range res.Warnings {
@@ -446,7 +452,8 @@ func (b *Bridge) runAndBindThread(ctx context.Context, chatID, rootMsgID, openID
 	if !ok {
 		return err
 	}
-	return b.bindResolvedThread(ctx, chatID, rootMsgID, openID, resolvedBridgeSession{TargetID: target.ID, TargetName: target.Name, SessionName: res.Name, AgentProfile: res.AgentProfile, AgentType: res.AgentType, EffectiveModel: res.EffectiveModel}, "已创建并绑定 session")
+	return b.bindResolvedThreadWithOptions(ctx, chatID, rootMsgID, openID, resolvedBridgeSession{TargetID: target.ID, TargetName: target.Name, SessionName: res.Name, AgentProfile: res.AgentProfile, AgentType: res.AgentType, EffectiveModel: res.EffectiveModel},
+		bindThreadOptions{Action: "已创建并绑定 session", usageCreation: b.usageCreated(ctx, openID, res)})
 }
 func (b *Bridge) runAndBindNaturalEntry(ctx context.Context, chatID, rootMsgID, msgID, openID, text string, mention botMentionInfo) error {
 	return b.runAndBindNaturalEntryWithOptions(ctx, chatID, rootMsgID, msgID, openID, text, mention, naturalEntryOptions{})
@@ -679,7 +686,11 @@ func (b *Bridge) runAndBindNaturalEntryWithOptions(ctx context.Context, chatID, 
 	}
 
 	alertAcceptedAt := time.Now()
-	if err := b.bindResolvedThreadWithOptions(ctx, chatID, rootMsgID, openID, resolvedBridgeSession{TargetID: target.ID, TargetName: target.Name, SessionName: res.Name, AgentProfile: res.AgentProfile, AgentType: res.AgentType, EffectiveModel: res.EffectiveModel}, bindThreadOptions{DisplayTitle: displayTitleFromRequest(routedText), SkipNotice: true, EntrySource: entrySource}); err != nil {
+	options := bindThreadOptions{DisplayTitle: displayTitleFromRequest(routedText), SkipNotice: true, EntrySource: entrySource}
+	if opts.source != routeInputSourceGroupWatch && !mention.ExternalBot {
+		options.usageCreation = b.usageCreated(ctx, openID, res)
+	}
+	if err := b.bindResolvedThreadWithOptions(ctx, chatID, rootMsgID, openID, resolvedBridgeSession{TargetID: target.ID, TargetName: target.Name, SessionName: res.Name, AgentProfile: res.AgentProfile, AgentType: res.AgentType, EffectiveModel: res.EffectiveModel}, options); err != nil {
 		return err
 	}
 	chat, err := b.db.FindByRootMsg(b.currentBridgeId(), rootMsgID)
@@ -736,7 +747,7 @@ func (b *Bridge) runAndBindNaturalEntryWithOptions(ctx context.Context, chatID, 
 			return err
 		}
 	}
-	if _, err := b.submitToSessionForMessages(ctx, chat, input, compactTurnInputRefs(notificationOpenID, msgID)); err != nil {
+	if _, err := b.submitToSessionForMessages(ctx, chat, input, usageInputRefs(ctx, notificationOpenID, msgID)); err != nil {
 		if notifyErr := b.notifyThread(ctx, rootMsgID, taskSubmitFailureText()); notifyErr != nil {
 			return notifyErr
 		}

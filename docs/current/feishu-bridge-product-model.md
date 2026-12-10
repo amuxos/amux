@@ -549,6 +549,13 @@ principals and actor credentials remain identified when the host requires them;
 selecting passthrough changes process isolation, not authorization. Existing or
 explicitly bound Sessions retain their frozen execution environment.
 
+When a confirmed owner's Bot requires user isolation, a non-owner can start
+their own isolated topic by sending an ordinary message in a private chat.
+The Session uses the sender's execution identity and never joins the Bot
+singleton. The owner controls private session commands and Bot settings.
+When personal schedules are enabled, `/amux` still opens the sender's own
+schedule card with its existing permissions.
+
 Group singleton uses one Session per Bot and group. Replies, progress, permission
 requests and artifacts are sent directly to that group, like Bot singleton output.
 New inputs and explicitly addressed replies to its output messages enter the same queue. The first input
@@ -702,6 +709,27 @@ Hub host IP and global port are used. HTTP is explicitly marked
 as unencrypted and suitable only for trusted networks. Use HTTPS for public access.
 Lifecycle work is asynchronous so callbacks acknowledge without waiting for process
 startup, and stale completion cannot replace newer navigation.
+
+### Isolated usage statistics
+
+The temporary Web console shows weekly Feishu usage for each Bot. The browser
+must be linked to that Bot's current confirmed owner through a private `/amux`
+card. The report contains aggregate counts. Collection and snapshot generation
+run with the Bridge in the Hub, including when the Web console is closed.
+
+Weeks start on Monday at 00:00 in Asia/Shanghai. New Sessions are human-started
+Feishu Sessions with a confirmed `linux-dac` launch and first binding. Weekly
+and daily active users, active Sessions, and accepted inputs count human
+messages acknowledged by the Runtime. A merged submission counts each original
+message once. The participant distribution and multi-person share use the actual
+senders in active group-topic Sessions. Private chats have their own filter.
+Background automation, management actions, and context-only messages are excluded.
+
+Reports identify weeks with no collection or known collection gaps. The current
+week is provisional, and a fully covered week can settle 48 hours after it ends.
+Collection begins when the upgraded Bridge starts. Existing Sessions can
+contribute new activity when their Feishu origin and isolation are verifiable.
+The console exposes up to 26 weeks of snapshots.
 
 ## Management interface language
 
