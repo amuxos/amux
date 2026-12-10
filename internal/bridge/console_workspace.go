@@ -25,6 +25,7 @@ type ConsoleWorkspaceRequest struct {
 	ChatID   string            `json:"chat_id,omitempty"`
 	Control  string            `json:"control,omitempty"`
 	Option   string            `json:"option,omitempty"`
+	Scope    string            `json:"scope,omitempty"`
 	Fields   map[string]string `json:"fields,omitempty"`
 }
 type ConsoleWorkspaceResult struct {
@@ -35,6 +36,7 @@ type ConsoleWorkspaceResult struct {
 	CanOpenGroup bool            `json:"can_open_group,omitempty"`
 	Card         json.RawMessage `json:"card,omitempty"`
 	Toast        *callback.Toast `json:"toast,omitempty"`
+	Usage        *consoleUsage   `json:"usage,omitempty"`
 }
 type browserWorkspace struct {
 	code, openID, messageID, chatID string
@@ -148,6 +150,17 @@ func (b *Bridge) ConsoleWorkspace(ctx context.Context, action string, in Console
 		result := workspaceResult(s)
 		w.mu.Unlock()
 		return result, nil
+	case "usage":
+		allowed := s != nil && s.owner && b.ownerConfirmed()
+		w.mu.Unlock()
+		if !allowed {
+			return zero, status.Error(codes.PermissionDenied, "console_usage_owner_required")
+		}
+		report, err := b.consoleIsolatedUsage(ctx, in.Scope, now)
+		if err != nil {
+			return zero, err
+		}
+		return ConsoleWorkspaceResult{Status: "success", Usage: report}, nil
 	case "invoke", "home", "group":
 	default:
 		w.mu.Unlock()

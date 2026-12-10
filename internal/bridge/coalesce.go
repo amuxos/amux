@@ -139,7 +139,7 @@ func (b *Bridge) enqueueCoalescedInputWithFailure(chat *LarkChat, input string, 
 func (b *Bridge) enqueueCoalescedInputForMessage(ctx context.Context, chat *LarkChat, input, messageID, openID string, notifyFailure func(context.Context, error) error) {
 	batch := coalescedBatch{
 		source: feishuSourceForInput(ctx, chat), chat: *chat,
-		inputs: []string{input}, turnInputs: compactTurnInputRefs(openID, messageID),
+		inputs: []string{input}, turnInputs: usageInputRefs(ctx, openID, messageID),
 		targetTurnID: b.currentSteerCandidate(chat.RootMsgID), notifyFailure: notifyFailure,
 	}
 	if len(batch.turnInputs) != 0 {
@@ -269,8 +269,9 @@ func (b *Bridge) flushCoalescedBatch(batch coalescedBatch, steer bool, interrupt
 }
 
 type turnInputRef struct {
-	MessageID string
-	OpenID    string
+	MessageID  string
+	OpenID     string
+	usageScope string
 }
 
 func compactTurnInputRefs(openID string, ids ...string) []turnInputRef {

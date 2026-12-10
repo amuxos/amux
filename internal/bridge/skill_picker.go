@@ -185,7 +185,7 @@ func (b *Bridge) handleThreadSkillCommand(ctx context.Context, chat *LarkChat, m
 	if _, ok := b.advertisedSkill(chat.TargetID, chat.SessionName, name); !ok {
 		return b.notifyThread(ctx, chat.RootMsgID, fmt.Sprintf("当前 Session 未加载 Skill：%s。请发送 /skill 重新选择。", name))
 	}
-	if _, err := b.submitQueuedToSessionForMessages(ctx, chat, skillPrompt(name, task), compactTurnInputRefs(openID, messageID)); err != nil {
+	if _, err := b.submitQueuedToSessionForMessages(ctx, chat, skillPrompt(name, task), usageInputRefs(ctx, openID, messageID)); err != nil {
 		return b.notifyThread(ctx, chat.RootMsgID, fmt.Sprintf("⚠️ Skill 提交失败：%v", err))
 	}
 	return b.notifyThread(ctx, chat.RootMsgID, fmt.Sprintf("已将 $%s 加入队列。", name))

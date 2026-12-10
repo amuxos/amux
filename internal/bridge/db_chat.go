@@ -45,8 +45,12 @@ func (b *bridgeDB) FindByRootMsgContext(ctx context.Context, bridgeID, rootMsgID
 	return scanChat(row)
 }
 func (b *bridgeDB) FindChatEntrySource(bridgeID, rootMsgID string) (string, error) {
+	return b.findChatEntrySource(context.Background(), bridgeID, rootMsgID)
+}
+
+func (b *bridgeDB) findChatEntrySource(ctx context.Context, bridgeID, rootMsgID string) (string, error) {
 	var source string
-	err := b.db.QueryRow(`
+	err := b.db.QueryRowContext(ctx, `
 		SELECT source
 		FROM feishu_binding_sources
 		WHERE bridge_id = ? AND root_msg_id = ?`,

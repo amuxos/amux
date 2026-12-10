@@ -2,6 +2,9 @@
   "session.placement.unavailable": {
     "other": "无法将此隔离会话分配到执行节点（%s）。"
   },
+  "session.private.owner_command": {
+    "other": "仅负责人可在此使用该命令。你可以发送普通消息开启个人隔离对话。"
+  },
   "workspace.topic": {
     "other": "查看活动话题"
   },

@@ -118,6 +118,7 @@ type Bridge struct {
 	hub            Hub
 	sessionStarter sessionlaunch.Starter
 	db             *bridgeDB
+	usage          *isolatedUsage
 	client         *lark.Client
 	secrets        *Secrets
 	profile        string
@@ -427,6 +428,10 @@ func NewWithProfile(hub Hub, profile string, secrets *Secrets, starter sessionla
 		return nil, fmt.Errorf("bridge: reconcile bot settings: %w", err)
 	}
 	b.steerForeground.Store(config.GetBridgeFeishuSteerForeground())
+	b.usage, err = openIsolatedUsage(db.db, bridgeID)
+	if err != nil {
+		log.Warn().Err(err).Msg("bridge: open isolated usage statistics")
+	}
 	config.SetLiveSteerForeground(b.steerForeground.Load())
 	b.showBackgroundTasks.Store(config.GetBridgeFeishuShowBackgroundTasks())
 	b.mentionTurnInitiator.Store(config.GetBridgeFeishuMentionTurnInitiator())
@@ -621,6 +626,8 @@ func (b *Bridge) newEventDispatcher() *dispatcher.EventDispatcher {
 
 // Start connects to Lark via WebSocket and blocks until ctx is cancelled.
 func (b *Bridge) Start(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	defer b.stopCredentialAdmissions()
 	if err := b.startConversationObserver(ctx); err != nil {
 		return err
@@ -645,6 +652,9 @@ func (b *Bridge) Start(ctx context.Context) error {
 	go b.runCapabilityDiscovery(ctx)
 	go b.runGroupWatchPoller(ctx)
 	go b.runExternalBotCatalogRefresher(ctx)
+	if b.usage != nil {
+		go b.usage.run(ctx, DefaultDBPath())
+	}
 	if b.documentCommentsActive() {
 		subscribeCtx, subscribeCancel := context.WithTimeout(ctx, 10*time.Second)
 		if err := b.prepareDocumentCommentSource(subscribeCtx); err != nil {
@@ -836,6 +846,13 @@ func (b *Bridge) handleMessage(ctx context.Context, event *larkim.P2MessageRecei
 	}
 	if senderType == "user" && openID != "" {
 		ctx = withCredentialSender(ctx, openID, stringPtr(sender.TenantKey), stringPtr(sender.SenderId.UserId), stringPtr(sender.SenderId.UnionId))
+		scope := usagePrivate
+		if isGroupMessage {
+			scope = usageGroup
+		}
+		if isGroupMessage || chatType == "p2p" {
+			ctx = context.WithValue(ctx, usageActorKey{}, usageActor{message: msgID, openID: openID, scope: scope})
+		}
 	}
 	ctx = withFeishuImages(ctx, feishuImageContext{
 		chatID: stringPtr(msg.ChatId), openID: openID,
@@ -1164,7 +1181,8 @@ func (b *Bridge) handlePrivateMessage(ctx context.Context, msg *larkim.EventMess
 		}
 	}
 
-	if !b.ownerConfirmed() || !b.canUseBridge(openID) {
+	isOwner := b.ownerConfirmed() && b.canUseBridge(openID)
+	if !isOwner && !b.canUseIsolatedPrivateChat(openID) {
 		_, _, err := b.notifyDM(ctx, openID, privateWorkspaceBlockedText())
 		return err
 	}
@@ -1172,6 +1190,14 @@ func (b *Bridge) handlePrivateMessage(ctx context.Context, msg *larkim.EventMess
 	mention := b.messageBotMentionInfo(msg)
 	cmdText := b.stripCurrentBotMention(text, mention)
 	text = normalizeMentionTokens(text, mention.Replacements)
+	if !isOwner {
+		_, setsDefaultAgent := parseNaturalWorkspaceDefaultAgent(cmdText)
+		if strings.HasPrefix(strings.TrimSpace(cmdText), "/") || b.isPrivateManagementCommand(cmdText) || setsDefaultAgent {
+			message := b.managementFallbackText(openID, managementCopy("session.private.owner_command"))
+			_, _, err := b.notifyDM(ctx, openID, message)
+			return err
+		}
+	}
 	if b.isPrivateManagementCommand(cmdText) {
 		return b.handleCommand(ctx, openID, cmdText)
 	}
@@ -1201,14 +1227,16 @@ func (b *Bridge) handlePrivateMessage(ctx context.Context, msg *larkim.EventMess
 	if strings.HasPrefix(cmdText, "/") && threadCommand(cmdText) == command.CommandNone && !b.hasSingletonAdvertisedAgentCommand(cmdText) {
 		return b.handleCommand(ctx, openID, cmdText)
 	}
-	if handled, err := b.routeBotSessionInput(ctx, botSessionInput{
-		ChatID:    chatID,
-		MessageID: msgID,
-		OpenID:    openID,
-		Text:      strings.TrimSpace(text),
-		ReplyKind: botSessionReplyDM,
-	}); handled || err != nil {
-		return err
+	if isOwner {
+		if handled, err := b.routeBotSessionInput(ctx, botSessionInput{
+			ChatID:    chatID,
+			MessageID: msgID,
+			OpenID:    openID,
+			Text:      strings.TrimSpace(text),
+			ReplyKind: botSessionReplyDM,
+		}); handled || err != nil {
+			return err
+		}
 	}
 
 	mention.Mentioned = true

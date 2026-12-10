@@ -210,6 +210,12 @@ func (b *consoleBackend) Snapshot(ctx context.Context, resource string, query ur
 		query.Set("target", query.Get("target_id"))
 	}
 	switch resource {
+	case "isolated-usage":
+		if query.Get("profile") == "" {
+			return b.snapshotBots(ctx, nil)
+		}
+		data, _ := json.Marshal(map[string]string{"profile": query.Get("profile"), "scope": query.Get("scope")})
+		return b.consoleWorkspace(ctx, "usage", data)
 	case "workspace":
 		if query.Get("profile") == "" {
 			return b.snapshotBots(ctx, nil)

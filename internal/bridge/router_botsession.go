@@ -299,6 +299,9 @@ func (b *Bridge) canUseBridge(openID string) bool {
 func (b *Bridge) isBotOwner(openID string) bool {
 	return b != nil && b.secrets != nil && strings.TrimSpace(b.secrets.OpenId) != "" && strings.TrimSpace(openID) == strings.TrimSpace(b.secrets.OpenId)
 }
+func (b *Bridge) canUseIsolatedPrivateChat(openID string) bool {
+	return b != nil && strings.TrimSpace(openID) != "" && b.ownerConfirmed() && b.currentBotIsolationRequired()
+}
 func (b *Bridge) canUseBotInGroup(chatID, openID string) (bool, error) {
 	if b.canUseBridge(openID) {
 		return true, nil
@@ -310,7 +313,13 @@ func (b *Bridge) canUseBotInGroup(chatID, openID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return ws != nil && ws.Mode == WorkspaceModeShared, nil
+	if ws == nil {
+		return false, nil
+	}
+	if ws.Kind == WorkspaceKindPrivate && b.canUseIsolatedPrivateChat(openID) {
+		return true, nil
+	}
+	return ws.Mode == WorkspaceModeShared, nil
 }
 
 // BindBotSession persists and activates a singleton binding while serializing

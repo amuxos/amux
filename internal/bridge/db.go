@@ -99,16 +99,20 @@ type BotTurnClaim struct {
 // message with the exact runtime turn. Several messages may point to the same
 // turn when burst coalescing combines them into one submission.
 type TurnLink struct {
-	BridgeID    string    `json:"bridge_id"`
-	RootMsgID   string    `json:"root_msg_id"`
-	MessageID   string    `json:"message_id"`
-	OpenID      string    `json:"open_id"`
-	TargetID    string    `json:"target_id"`
-	SessionID   string    `json:"session_id"`
-	SessionName string    `json:"session_name"`
-	LaunchID    string    `json:"launch_id"`
-	TurnID      string    `json:"turn_id"`
-	SubmittedAt time.Time `json:"submitted_at"`
+	BridgeID        string    `json:"bridge_id"`
+	RootMsgID       string    `json:"root_msg_id"`
+	MessageID       string    `json:"message_id"`
+	OpenID          string    `json:"open_id"`
+	TargetID        string    `json:"target_id"`
+	SessionID       string    `json:"session_id"`
+	SessionName     string    `json:"session_name"`
+	LaunchID        string    `json:"launch_id"`
+	TurnID          string    `json:"turn_id"`
+	SubmittedAt     time.Time `json:"submitted_at"`
+	usageEventKey   string
+	usageSessionKey string
+	usageUserKey    string
+	usageScope      string
 }
 
 type TurnLinkQuery struct {
@@ -309,6 +313,18 @@ func (b *bridgeDB) migrate() error {
 		return err
 	}
 	if err := b.addColumnIfMissing(`ALTER TABLE feishu_turn_links ADD COLUMN open_id TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	for _, query := range []string{
+		`ALTER TABLE feishu_turn_links ADD COLUMN usage_event_key TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE feishu_turn_links ADD COLUMN usage_session_key TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE feishu_turn_links ADD COLUMN usage_accepted_at INTEGER NOT NULL DEFAULT 0`,
+	} {
+		if err := b.addColumnIfMissing(query); err != nil {
+			return err
+		}
+	}
+	if _, err := b.db.Exec(`CREATE INDEX IF NOT EXISTS feishu_turn_links_usage ON feishu_turn_links(usage_event_key) WHERE usage_event_key<>''`); err != nil {
 		return err
 	}
 	if _, err := b.db.Exec(`
@@ -779,6 +795,7 @@ type LarkChat struct {
 	goalReplyTarget        *directReplyTarget
 	goalGeneration         string
 	goalSessionID          string
+	usageCreation          *usageCreation
 }
 
 type AgentThreadOutput struct {

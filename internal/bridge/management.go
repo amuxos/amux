@@ -133,6 +133,9 @@ func (b *Bridge) handleP2PChatEntered(ctx context.Context, event *larkim.P2ChatA
 		b.triggerFeishuPermissionAudit(ctx)
 	}
 	if !b.canUseBridge(openID) {
+		if b.canUseIsolatedPrivateChat(openID) {
+			return nil
+		}
 		_, _, err := b.notifyDM(ctx, openID, privateWorkspaceBlockedText())
 		return err
 	}

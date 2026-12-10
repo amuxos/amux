@@ -611,5 +611,8 @@ func (b *bridgeDB) UpsertChat(c LarkChat) error {
 			return err
 		}
 	}
+	if c.usageCreation != nil {
+		c.usageCreation.record(tx)
+	}
 	return tx.Commit()
 }

@@ -343,6 +343,13 @@ textarea { resize: vertical; width: 100%; min-height: 110px; line-height: 1.6; }
 .stat.metric-0 { background: #1c4436; border-color: #1c4436; color: #f4fff6; }
 .metric-0 .metric-label, .metric-0 .metric-label svg, .metric-0 p { color: #cce5d5; }
 .overview-grid, .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.usage-coverage { margin: -8px 0 18px; }
+.usage-chart { display: grid; gap: 10px; }
+.usage-chart-row { display: grid; grid-template-columns: minmax(85px, max-content) minmax(0, 1fr) 3ch; align-items: center; gap: 12px; font-size: 12px; }
+.usage-chart-row meter { width: 100%; height: 14px; }
+.usage-chart-row strong { text-align: right; font-variant-numeric: tabular-nums; }
+.usage-trend { margin-top: 18px; }
+.usage-trend .table-panel { margin: 0; border: 0; box-shadow: none; }
 .run-row {
   display: flex;
   align-items: center;

@@ -7,6 +7,8 @@ import (
 
 	pb "github.com/amuxos/amux/internal/transport/pbgen"
 	"github.com/amuxos/amux/internal/webconsole"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func (b *consoleBackend) snapshotBridge(ctx context.Context, resource string, query url.Values) (any, error) {
@@ -29,6 +31,12 @@ func (b *consoleBackend) executeBridge(ctx context.Context, resource, action str
 func (b *consoleBackend) bridgeManagement(ctx context.Context, resource, action string, data json.RawMessage) (any, error) {
 	response, err := b.hub.ConsoleManagement(ctx, &pb.ConsoleManagementRequest{Resource: resource, Action: action, PayloadJson: data})
 	if err != nil {
+		if resource == "workspace" && action == "usage" {
+			switch status.Code(err) {
+			case codes.Unavailable, codes.Internal:
+				return nil, &consoleResourceError{code: "console_usage_unavailable", cause: err}
+			}
+		}
 		return nil, consoleOperationError(err)
 	}
 	if len(response.GetPayloadJson()) == 0 || !json.Valid(response.GetPayloadJson()) {

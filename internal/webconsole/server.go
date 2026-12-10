@@ -209,7 +209,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			if !s.method(w, r, http.MethodGet) {
 				return
 			}
-			s.json(w, map[string]any{"version": s.options.Version, "csrf_token": session.csrf, "authenticated": true, "operator": true, "expires_at": s.expiration(), "auth_mode": s.authMode(), "insecure_transport": s.insecureTransport(), "resources": []string{"overview", "sessions", "tasks", "instances", "schedules", "profiles", "packs", "usage", "credentials", "settings", "bots", "groups", "catalogs", "workspace"}})
+			s.json(w, map[string]any{"version": s.options.Version, "csrf_token": session.csrf, "authenticated": true, "operator": true, "expires_at": s.expiration(), "auth_mode": s.authMode(), "insecure_transport": s.insecureTransport(), "resources": []string{"overview", "sessions", "tasks", "instances", "schedules", "profiles", "packs", "usage", "credentials", "settings", "bots", "groups", "catalogs", "workspace", "isolated-usage"}})
 			return
 		}
 		if r.URL.Path == "/api/console/events" {

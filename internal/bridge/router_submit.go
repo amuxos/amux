@@ -129,9 +129,11 @@ func (b *Bridge) submitToSessionMode(ctx context.Context, chat *LarkChat, text s
 			expectedSessionID, expectedLaunchID = materials.expectedSessionID, materials.expectedLaunchID
 		}
 	}
+	usageEvents := b.stageUsageInputs(ctx, chat, inputs)
 	routed, err := b.hub.Route(sendCtx, chat.TargetID, "Submit", &pb.SubmitRequest{ExpectedSessionId: expectedSessionID, ExpectedLaunchId: expectedLaunchID, ExpectedAgentSessionId: mode.expectedAgentSessionID, Name: chat.SessionName, Text: text, Source: "lark", Async: true, Preempt: preempt, PreemptAlreadyInterrupted: alreadyInterrupted, Steer: mode.steer, SteerExpectedTurnId: mode.steerExpectedTurnID, Parts: parts, LocalExpertAuthoring: chat.localExpertAuthoring,
 		SystemInstructions: systemInstructions, ManageSystemInstructions: true})
 	if err != nil {
+		b.discardRejectedUsage(ctx, usageEvents, err)
 		b.setTurnActive(chat.RootMsgID, false)
 		return submitReceipt{}, err
 	}
@@ -142,6 +144,7 @@ func (b *Bridge) submitToSessionMode(ctx context.Context, chat *LarkChat, text s
 	}
 	receipt := submitReceipt{SessionID: response.GetSessionId(), LaunchID: response.GetLaunchId(), TurnID: response.GetTurnId(),
 		Delivery: response.GetDelivery(), SteerFallbackReason: response.GetSteerFallbackReason(), Waiting: response.GetWaiting()}
+	acceptedAt := time.Now()
 	b.recordTurnSenders(chat.RootMsgID, receipt.TurnID, inputs)
 	// Steered input joins the running turn (first chat wins); queued or
 	// coalesced input starts its own turn from this chat.
@@ -156,19 +159,36 @@ func (b *Bridge) submitToSessionMode(ctx context.Context, chat *LarkChat, text s
 		b.refreshQueueNoticeAsync(chat.TargetID, chat.SessionName, chat.RootMsgID)
 	}
 	if b.db != nil {
+		var usageAccepted map[string]bool
+		if response.GetOk() {
+			usageAccepted = b.acceptedUsageInputs(ctx, chat, usageEvents, receipt.SessionID)
+		}
 		_ = b.db.TouchChat(chat.BridgeId, chat.RootMsgID)
 		links := make([]TurnLink, 0, len(inputs))
 		for _, input := range inputs {
 			if strings.TrimSpace(input.MessageID) == "" || receipt.TurnID == "" {
 				continue
 			}
-			links = append(links, TurnLink{BridgeID: chat.BridgeId, RootMsgID: chat.RootMsgID,
+			link := TurnLink{BridgeID: chat.BridgeId, RootMsgID: chat.RootMsgID,
 				MessageID: input.MessageID, OpenID: input.OpenID, TargetID: chat.TargetID, SessionID: receipt.SessionID,
 				SessionName: chat.SessionName, LaunchID: receipt.LaunchID, TurnID: receipt.TurnID,
-				SubmittedAt: time.Now()})
+				SubmittedAt: acceptedAt}
+			if len(usageAccepted) > 0 && input.usageScope != "" {
+				key := b.usage.digest("input", chat.BridgeId, input.MessageID)
+				if usageAccepted[key] {
+					link.usageEventKey = key
+					link.usageSessionKey = b.usage.digest("session", receipt.SessionID)
+					link.usageUserKey = b.usage.digest("user", chat.BridgeId, input.OpenID)
+					link.usageScope = input.usageScope
+				}
+			}
+			links = append(links, link)
 		}
 		if err := b.db.RecordTurnLinks(links); err != nil {
 			log.Warn().Err(err).Str("turn_id", receipt.TurnID).Msg("bridge: persist submit receipt")
+			if len(usageAccepted) > 0 {
+				b.usage.noteError(acceptedAt, err)
+			}
 		}
 		b.observeSubmission(ctx, chat, receipt.TurnID, text, inputs)
 		b.recordTurnResultSubmission(chat, receipt, inputs)
