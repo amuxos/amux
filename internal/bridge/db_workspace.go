@@ -37,6 +37,13 @@ func validWorkspaceMode(mode string) bool {
 func validWorkspaceKind(kind string) bool {
 	return kind == WorkspaceKindGroup || kind == WorkspaceKindTopicGroup || kind == WorkspaceKindPrivate
 }
+func defaultGroupWorkspaceMode() string {
+	if config.GetBridgeFeishuRequireGroupCollaborationOptIn() {
+		return WorkspaceModeOwnerOnly
+	}
+	return WorkspaceModeShared
+}
+
 func (b *bridgeDB) GetWorkspace(bridgeID, chatID string) (*FeishuWorkspace, error) {
 	if strings.TrimSpace(bridgeID) == "" {
 		return nil, fmt.Errorf("workspace bridge_id is required")
@@ -47,20 +54,7 @@ func (b *bridgeDB) GetWorkspace(bridgeID, chatID string) (*FeishuWorkspace, erro
 	if err := b.ensureWorkspace(bridgeID, chatID); err != nil {
 		return nil, err
 	}
-	row := b.db.QueryRow(`
-		SELECT bridge_id, chat_id, kind, mode, default_agent, default_target, default_cwd, default_model, default_args_json, thread_context_limit, max_sessions_total, max_sessions_per_user, idle_timeout_seconds, idle_timeout_inherited
-		FROM feishu_workspaces WHERE bridge_id=? AND chat_id=?`, bridgeID, chatID)
-	var ws FeishuWorkspace
-	var defaultArgsJSON string
-	if err := row.Scan(&ws.BridgeId, &ws.ChatID, &ws.Kind, &ws.Mode, &ws.DefaultAgent, &ws.DefaultTarget, &ws.DefaultCwd, &ws.DefaultModel, &defaultArgsJSON, &ws.ThreadContextLimit, &ws.MaxSessionsTotal, &ws.MaxSessionsPerUser, &ws.IdleTimeoutSeconds, &ws.IdleTimeoutInherited); err != nil {
-		return nil, err
-	}
-	args, err := decodeWorkspaceDefaultArgs(defaultArgsJSON)
-	if err != nil {
-		return nil, err
-	}
-	ws.DefaultArgs = args
-	return &ws, nil
+	return b.ReadWorkspace(bridgeID, chatID)
 }
 
 func (b *bridgeDB) ReadWorkspace(bridgeID, chatID string) (*FeishuWorkspace, error) {
@@ -77,11 +71,12 @@ func (b *bridgeDB) ReadWorkspaceContext(ctx context.Context, bridgeID, chatID st
 		return b.defaultWorkspaceContext(ctx, bridgeID, chatID)
 	}
 	row := b.db.QueryRowContext(ctx, `
-		SELECT bridge_id, chat_id, kind, mode, default_agent, default_target, default_cwd, default_model, default_args_json, thread_context_limit, max_sessions_total, max_sessions_per_user, idle_timeout_seconds, idle_timeout_inherited
+		SELECT bridge_id, chat_id, kind, mode, mode_inherited, default_agent, default_target, default_cwd, default_model, default_args_json, thread_context_limit, max_sessions_total, max_sessions_per_user, idle_timeout_seconds, idle_timeout_inherited
 		FROM feishu_workspaces WHERE bridge_id=? AND chat_id=?`, bridgeID, chatID)
 	var ws FeishuWorkspace
 	var defaultArgsJSON string
-	if err := row.Scan(&ws.BridgeId, &ws.ChatID, &ws.Kind, &ws.Mode, &ws.DefaultAgent, &ws.DefaultTarget, &ws.DefaultCwd, &ws.DefaultModel, &defaultArgsJSON, &ws.ThreadContextLimit, &ws.MaxSessionsTotal, &ws.MaxSessionsPerUser, &ws.IdleTimeoutSeconds, &ws.IdleTimeoutInherited); err != nil {
+	var modeInherited bool
+	if err := row.Scan(&ws.BridgeId, &ws.ChatID, &ws.Kind, &ws.Mode, &modeInherited, &ws.DefaultAgent, &ws.DefaultTarget, &ws.DefaultCwd, &ws.DefaultModel, &defaultArgsJSON, &ws.ThreadContextLimit, &ws.MaxSessionsTotal, &ws.MaxSessionsPerUser, &ws.IdleTimeoutSeconds, &ws.IdleTimeoutInherited); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return b.defaultWorkspaceContext(ctx, bridgeID, chatID)
 		}
@@ -92,6 +87,9 @@ func (b *bridgeDB) ReadWorkspaceContext(ctx context.Context, bridgeID, chatID st
 		return nil, err
 	}
 	ws.DefaultArgs = args
+	if modeInherited && (ws.Kind == WorkspaceKindGroup || ws.Kind == WorkspaceKindTopicGroup) {
+		ws.Mode = defaultGroupWorkspaceMode()
+	}
 	return &ws, nil
 }
 
@@ -126,6 +124,10 @@ func (b *bridgeDB) defaultWorkspace(bridgeID, chatID string) (*FeishuWorkspace, 
 }
 
 func (b *bridgeDB) defaultWorkspaceContext(ctx context.Context, bridgeID, chatID string) (*FeishuWorkspace, error) {
+	mode := defaultWorkspaceMode
+	if chatID != "" {
+		mode = defaultGroupWorkspaceMode()
+	}
 	defaults := b.workspaceDefaults
 	if agent, err := b.ProfileDefaultAgentContext(ctx, bridgeID); err != nil {
 		return nil, err
@@ -135,7 +137,7 @@ func (b *bridgeDB) defaultWorkspaceContext(ctx context.Context, bridgeID, chatID
 	if strings.TrimSpace(defaults.Agent) == "" {
 		defaults.Agent = agentprofile.DefaultProfileRef
 	}
-	return &FeishuWorkspace{BridgeId: bridgeID, ChatID: chatID, Kind: WorkspaceKindGroup, Mode: defaultWorkspaceMode, DefaultAgent: strings.TrimSpace(defaults.Agent), DefaultTarget: strings.TrimSpace(defaults.Target), DefaultCwd: strings.TrimSpace(defaults.Cwd), DefaultModel: strings.TrimSpace(defaults.Model), DefaultArgs: append([]string( // ReadWorkspace returns the effective workspace settings without creating a
+	return &FeishuWorkspace{BridgeId: bridgeID, ChatID: chatID, Kind: WorkspaceKindGroup, Mode: mode, DefaultAgent: strings.TrimSpace(defaults.Agent), DefaultTarget: strings.TrimSpace(defaults.Target), DefaultCwd: strings.TrimSpace(defaults.Cwd), DefaultModel: strings.TrimSpace(defaults.Model), DefaultArgs: append([]string( // ReadWorkspace returns the effective workspace settings without creating a
 		// workspace row. This keeps read-only surfaces such as the group /amux card
 		// free of state changes.
 		nil), defaults.Args...), ThreadContextLimit: defaultThreadContextLimit, MaxSessionsTotal: defaultWorkspaceMaxSessionsTotal, MaxSessionsPerUser: defaultWorkspaceMaxSessionsUser, IdleTimeoutSeconds: defaults.IdleTimeoutSeconds, IdleTimeoutInherited: defaults.IdleTimeoutInherited}, nil
@@ -153,13 +155,14 @@ func (b *bridgeDB) EnsureWorkspaceKind(bridgeID, chatID, kind string) error {
 	if !validWorkspaceKind(kind) {
 		return fmt.Errorf("invalid workspace kind %q", kind)
 	}
-	if err := b.ensureWorkspace(bridgeID, chatID); err != nil {
+	if err := b.insertWorkspace(bridgeID, chatID, kind); err != nil {
 		return err
 	}
 	_, err := b.db.Exec(`
 		UPDATE feishu_workspaces
-		SET kind=?, mode=CASE WHEN ?='private' THEN 'owner_only' ELSE mode END, updated_at=strftime('%s','now')
-		WHERE bridge_id=? AND chat_id=?`, kind, kind, bridgeID, chatID)
+		SET kind=?, mode=CASE WHEN ?='private' THEN 'owner_only' ELSE mode END,
+			mode_inherited=CASE WHEN ?='private' THEN 0 ELSE mode_inherited END, updated_at=strftime('%s','now')
+		WHERE bridge_id=? AND chat_id=?`, kind, kind, kind, bridgeID, chatID)
 	return err
 }
 func (b *bridgeDB) WorkspaceKind(bridgeID, chatID string) (string, error) {
@@ -219,7 +222,7 @@ func (b *bridgeDB) SetWorkspaceMode(bridgeID, chatID, mode string) error {
 	}
 	_, err = b.db.Exec(`
 		UPDATE feishu_workspaces
-		SET mode=?, updated_at=strftime('%s','now')
+		SET mode=?, mode_inherited=0, updated_at=strftime('%s','now')
 		WHERE bridge_id=? AND chat_id=?`, mode, bridgeID, chatID)
 	return err
 }
@@ -342,6 +345,10 @@ func decodeWorkspaceDefaultArgs(raw string) ([]string, error) {
 	return args, nil
 }
 func (b *bridgeDB) ensureWorkspace(bridgeID, chatID string) error {
+	return b.insertWorkspace(bridgeID, chatID, WorkspaceKindGroup)
+}
+
+func (b *bridgeDB) insertWorkspace(bridgeID, chatID, kind string) error {
 	defaults := b.workspaceDefaults
 	if agent, err := b.ProfileDefaultAgent(bridgeID); err != nil {
 		return err
@@ -357,10 +364,10 @@ func (b *bridgeDB) ensureWorkspace(bridgeID, chatID string) error {
 	}
 	_, err = b.db.Exec(`
 		INSERT INTO feishu_workspaces (
-			bridge_id, chat_id, kind, mode, default_agent, default_target, default_cwd, default_model, default_args_json, thread_context_limit, max_sessions_total, max_sessions_per_user, idle_timeout_seconds, idle_timeout_inherited
+			bridge_id, chat_id, kind, mode, mode_inherited, default_agent, default_target, default_cwd, default_model, default_args_json, thread_context_limit, max_sessions_total, max_sessions_per_user, idle_timeout_seconds, idle_timeout_inherited
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(bridge_id, chat_id) DO NOTHING`, bridgeID, chatID, WorkspaceKindGroup, defaultWorkspaceMode, strings.TrimSpace(defaults.Agent), strings.TrimSpace(defaults.Target), strings.TrimSpace(defaults.Cwd), strings.TrimSpace(defaults.Model), argsJSON, defaultThreadContextLimit, defaultWorkspaceMaxSessionsTotal, defaultWorkspaceMaxSessionsUser, defaults.IdleTimeoutSeconds, defaults.IdleTimeoutInherited)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(bridge_id, chat_id) DO NOTHING`, bridgeID, chatID, kind, defaultWorkspaceMode, kind != WorkspaceKindPrivate, strings.TrimSpace(defaults.Agent), strings.TrimSpace(defaults.Target), strings.TrimSpace(defaults.Cwd), strings.TrimSpace(defaults.Model), argsJSON, defaultThreadContextLimit, defaultWorkspaceMaxSessionsTotal, defaultWorkspaceMaxSessionsUser, defaults.IdleTimeoutSeconds, defaults.IdleTimeoutInherited)
 	return err
 }
 func (b *bridgeDB) rebuildLegacyWorkspaceTableIfNeeded() error {

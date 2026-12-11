@@ -18,6 +18,7 @@ import (
 	"github.com/amuxos/amux/internal/bridge/threadcontext"
 	"github.com/amuxos/amux/internal/config"
 	"github.com/amuxos/amux/internal/coordination"
+	"github.com/amuxos/amux/internal/i18n"
 	"github.com/amuxos/amux/internal/sessionlaunch"
 	pb "github.com/amuxos/amux/internal/transport/pbgen"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -1386,6 +1387,9 @@ func TestRouteToSessionSharedModeSlashCommandsDoNotRequireMention(t *testing.T) 
 func TestRouteToSessionRemovedNaturalAliasesAreOrdinaryMessages(t *testing.T) {
 	b, hub := newBridgeForInputTest(t)
 	b.secrets = &Secrets{OpenId: "owner-open", NotifyChatId: "oc-workspace", BotName: "innie"}
+	if err := b.db.SetWorkspaceMode(b.currentBridgeId(), "oc-workspace", WorkspaceModeOwnerOnly); err != nil {
+		t.Fatal(err)
+	}
 	insertActiveChat(t, b.db)
 	aliases := []string{"状态", "查看状态", "重启", "重新开始", "队列", "待处理", "高级状态", "查看原始信息"}
 	for i, alias := range aliases {
@@ -1585,7 +1589,7 @@ func TestRouteToSessionWorkspaceModeRejectsNonOwner(t *testing.T) {
 		return "msg-1", "thread-1", nil
 	}
 
-	if err := b.handleWorkspaceRootCommandReply(context.Background(), "oc-workspace", "", "other-open", "/workspace mode shared"); err != nil {
+	if err := b.handleWorkspaceRootCommandReply(context.Background(), "oc-workspace", "", "other-open", "/workspace mode owner_only"); err != nil {
 		t.Fatalf("handleWorkspaceRootCommand: %v", err)
 	}
 
@@ -1593,8 +1597,8 @@ func TestRouteToSessionWorkspaceModeRejectsNonOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorkspace: %v", err)
 	}
-	if ws.Mode != WorkspaceModeOwnerOnly {
-		t.Fatalf("Mode = %q, want %q", ws.Mode, WorkspaceModeOwnerOnly)
+	if ws.Mode != WorkspaceModeShared {
+		t.Fatalf("Mode = %q, want %q", ws.Mode, WorkspaceModeShared)
 	}
 	if len(notices) != 1 || !strings.Contains(notices[0], "没有权限") {
 		t.Fatalf("notices = %q, want permission notice", notices)
@@ -4223,11 +4227,61 @@ func TestGroupMainChatMentionAutoInitializesWorkspaceForOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorkspace: %v", err)
 	}
-	if ws.Mode != WorkspaceModeOwnerOnly {
-		t.Fatalf("workspace mode = %q, want owner_only", ws.Mode)
+	if ws.Mode != WorkspaceModeShared {
+		t.Fatalf("workspace mode = %q, want shared", ws.Mode)
 	}
 	if len(notices) != 0 {
 		t.Fatalf("notices = %q, want reaction-only acknowledgement", notices)
+	}
+}
+
+func TestGroupCollaborationOptInControlsFirstMemberMention(t *testing.T) {
+	for _, chatType := range []string{"group", "topic_group"} {
+		for _, optIn := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/opt-in=%t", chatType, optIn), func(t *testing.T) {
+				cfg := ""
+				if optIn {
+					cfg = "[bridge.feishu.experimental]\nrequire_group_collaboration_opt_in = true\n"
+				}
+				loadBridgeTestConfig(t, cfg)
+				b, hub := newBridgeForInputTest(t)
+				b.secrets = &Secrets{OpenId: "owner-open", BotName: "planner", BotOpenId: "ou_bot"}
+				hub.targets = []*pb.Target{{Id: "target-1", Name: "local"}}
+				b.threadNotice = func(context.Context, string, string) error { return nil }
+
+				send := func(messageID, sender, body string) {
+					t.Helper()
+					event := feishuMessageEvent(chatType, "oc-new-group", messageID, sender, "@_bot "+body)
+					addStructuredBotMention(event, "@_bot", "planner", "ou_bot")
+					if err := b.handleMessage(context.Background(), event); err != nil {
+						t.Fatal(err)
+					}
+				}
+				expectRoutes := func(count int) {
+					t.Helper()
+					if len(hub.routes) != count {
+						t.Fatalf("routes = %+v, want %d calls", hub.routes, count)
+					}
+					if count == 2 && (hub.routes[0].method != "Run" || hub.routes[1].method != "Submit") {
+						t.Fatalf("routes = %+v, want Run then Submit", hub.routes)
+					}
+				}
+
+				send("om-first", "member-open", "first task")
+				if optIn {
+					expectRoutes(0)
+					send("om-member-open", "member-open", "开启协作模式")
+					send("om-still-blocked", "member-open", "second task")
+					expectRoutes(0)
+					send("om-owner-open", "owner-open", "开启协作模式")
+					send("om-after-open", "member-open", "third task")
+				}
+				expectRoutes(2)
+				send("om-owner-close", "owner-open", "关闭协作模式")
+				send("om-after-close", "member-open", "fourth task")
+				expectRoutes(2)
+			})
+		}
 	}
 }
 
@@ -4370,7 +4424,7 @@ func TestTopicGroupWorkspaceInitConfiguresWorkspaceForOwner(t *testing.T) {
 	for _, want := range []string{
 		"om-workspace:",
 		"已将此群配置为 amux workspace",
-		"默认模式：owner_only",
+		"当前群访问模式为 shared",
 		"下一步",
 		"新建一个话题/thread",
 		"/run",
@@ -5358,6 +5412,7 @@ func TestOldWorkspaceTopicGroupRootHelpAutoInitializesAndReplies(t *testing.T) {
 }
 
 func TestFreshTopicAmuxLetsOwnerOnlyMemberReadCurrentGroupStatus(t *testing.T) {
+	loadBridgeTestConfig(t, "[bridge.feishu.experimental]\nrequire_group_collaboration_opt_in = true\n")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AMUX_HOME", "")
 	b, hub := newBridgeForInputTest(t)
@@ -5664,7 +5719,7 @@ func TestPrivateHelpAliasesUseOneManagementCard(t *testing.T) {
 			t.Fatalf("help card missing %q: %s", entry, want)
 		}
 	}
-	for _, entry := range []string{"群值守", "@当前智能体", "开启群值守", "关闭群值守", "让群里的其他人使用", "开启协作模式", "关闭协作模式"} {
+	for _, entry := range []string{"群值守", "@当前智能体", "开启群值守", "关闭群值守", "新群默认允许成员", "开启协作模式", "关闭协作模式"} {
 		if !strings.Contains(want, entry) {
 			t.Fatalf("help card missing group collaboration hint %q: %s", entry, want)
 		}
@@ -5812,7 +5867,7 @@ func TestActiveTopicGroupWatchCommandDoesNotReachAgent(t *testing.T) {
 
 func TestWorkspaceInitSuccessTextExplainsBindTransfer(t *testing.T) {
 	t.Parallel()
-	text := workspaceInitSuccessText("oc-workspace")
+	text := workspaceInitSuccessText("oc-workspace", WorkspaceModeShared, i18n.Chinese)
 	for _, want := range []string{
 		"/bind 接入或接管已有 session",
 		"同一 session 仍只有一个 active 话题",

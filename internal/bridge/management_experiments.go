@@ -60,6 +60,15 @@ func managementExperimentsSettingsFromCallback(action *callback.CallBackAction, 
 		value := enabled == "true"
 		update.GroupSettingsEnabled = &value
 	}
+	if raw, present := managementExperimentCallbackValue(action, "require_group_opt_in"); present {
+		enabled, _ := raw.(string)
+		enabled = strings.TrimSpace(enabled)
+		if enabled != "true" && enabled != "false" {
+			return config.ExperimentsSettingsUpdate{}, managementLocalizedError("management.group.collaboration.opt.in.choose")
+		}
+		value := enabled == "true"
+		update.GroupCollaborationOptIn = &value
+	}
 	if raw, present := managementExperimentCallbackValue(action, "memory_enabled"); present {
 		enabled, _ := raw.(string)
 		enabled = strings.TrimSpace(enabled)
@@ -182,6 +191,15 @@ func renderManagementExperimentsCard(saved, running config.ExperimentsSettings) 
 		{Text: managementStyledText(managementCopy("management.on"), cardTitle{Tag: "plain_text"}), Value: "true"},
 	})
 	groupItem := managementExperimentItemElement(managementCopy("management.per.group.settings"), managementCopy("management.set.an.expert.runtime.model.reasoning.effort.and.conversation"), groupEnabled, saved.GroupSettingsEnabled != running.GroupSettingsEnabled, nil)
+	groupOptIn := managementSelectStaticElement("require_group_opt_in", managementCopy("management.choose.on.or.off.161"), strconv.FormatBool(saved.GroupCollaborationOptIn), []cardOption{
+		{Text: managementPlainText(managementCopy("management.off")), Value: "false"},
+		{Text: managementPlainText(managementCopy("management.on")), Value: "true"},
+	})
+	groupOptInItem := managementExperimentItemElement(
+		managementCopy("management.group.collaboration.opt.in.title"),
+		managementCopy("management.group.collaboration.opt.in.description"),
+		groupOptIn, saved.GroupCollaborationOptIn != running.GroupCollaborationOptIn, nil,
+	)
 	memoryEnabled := managementSelectStaticElement("memory_enabled", managementCopy("management.choose.on.or.off.161"), strconv.FormatBool(saved.MemoryEnabled), []cardOption{
 		{Text: managementStyledText(managementCopy("management.off"), cardTitle{Tag: "plain_text"}), Value: "false"},
 		{Text: managementStyledText(managementCopy("management.on"), cardTitle{Tag: "plain_text"}), Value: "true"},
@@ -237,7 +255,7 @@ func renderManagementExperimentsCard(saved, running config.ExperimentsSettings) 
 	)
 	executable := cardElement{Tag: "input", Name: "codex_executable", DefaultValue: saved.CodexExecutable, Placeholder: managementStyledTextPtr(managementCopy("management.codex.executable.placeholder"), cardTitle{Tag: "plain_text"})}
 	executableItem := managementExperimentItemElement(managementCopy("management.codex.executable.title"), managementCopy("management.codex.executable.description"), cardElement{Tag: "div", Text: managementStyledTextPtr("Codex", cardTitle{Tag: "plain_text"})}, saved.CodexExecutable != running.CodexExecutable, []cardElement{executable, managementHintElement(managementCopy("management.codex.executable.scope"))})
-	items := []cardElement{replyEndItem, item, groupItem, memoryItem, steerItem, bgItem, recoveryWaitItem, executableItem}
+	items := []cardElement{replyEndItem, item, groupItem, groupOptInItem, memoryItem, steerItem, bgItem, recoveryWaitItem, executableItem}
 	for _, agent := range config.AgentExecutableNames() {
 		if agent == "codex" {
 			continue

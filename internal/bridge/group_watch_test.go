@@ -498,6 +498,9 @@ func TestGroupWatchRouteIgnoresManagementCommand(t *testing.T) {
 
 func TestGroupWatchThreadFollowupUsesExistingOwnerOnlySingleBotRouting(t *testing.T) {
 	b, hub := newBridgeForInputTest(t)
+	if err := b.db.SetWorkspaceMode(b.currentBridgeId(), "oc_alarm", WorkspaceModeOwnerOnly); err != nil {
+		t.Fatal(err)
+	}
 	b.secrets = &Secrets{
 		AppId:     "cli_amux",
 		OpenId:    "ou_owner",
@@ -559,8 +562,8 @@ func TestGroupWatchAllowlistDoesNotChangeOrdinaryThreadRouting(t *testing.T) {
 		SenderTypes: []string{"user"},
 	}
 	b.chatBotCountLookup = func(context.Context, string) (int, error) { return 1, nil }
-	if err := b.db.EnsureWorkspaceKind(b.currentBridgeId(), "oc_alarm", WorkspaceKindGroup); err != nil {
-		t.Fatalf("EnsureWorkspaceKind: %v", err)
+	if err := b.db.SetWorkspaceMode(b.currentBridgeId(), "oc_alarm", WorkspaceModeOwnerOnly); err != nil {
+		t.Fatal(err)
 	}
 	if err := b.db.UpsertChat(LarkChat{
 		BridgeId:    b.currentBridgeId(),

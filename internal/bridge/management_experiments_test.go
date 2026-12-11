@@ -28,13 +28,14 @@ func TestManagementExperimentsOwnerSaveAndValidation(t *testing.T) {
 	}
 	event := settingsCallback("system.experiments.save_restart", nil)
 	event.Event.Action.FormValue = map[string]interface{}{"completion_enabled": "true", "completion_seconds": "120", "memory_enabled": "true", "group_settings_enabled": "true", "codex_executable": "~/.local/bin/codex-team"}
+	event.Event.Action.FormValue["require_group_opt_in"] = "true"
 	event.Event.Operator.OpenID = "not-owner"
 	resp, handled, err := b.handleManagementCardAction(context.Background(), event)
 	if err != nil || !handled || resp.Toast.Type != "error" {
 		t.Fatalf("non-owner save = %+v, %v", resp, err)
 	}
 	saved, err := config.ReadExperimentsSettings()
-	if err != nil || saved.CompletionNotification.Enabled || saved.MemoryEnabled || saved.GroupSettingsEnabled || saved.CodexExecutable != "" {
+	if err != nil || saved.CompletionNotification.Enabled || saved.MemoryEnabled || saved.GroupSettingsEnabled || saved.GroupCollaborationOptIn || saved.CodexExecutable != "" {
 		t.Fatalf("non-owner changed settings: %+v %v", saved, err)
 	}
 	event.Event.Operator.OpenID = "owner-open"
@@ -43,7 +44,7 @@ func TestManagementExperimentsOwnerSaveAndValidation(t *testing.T) {
 		t.Fatalf("owner save = %+v, %v", resp, err)
 	}
 	saved, err = config.ReadExperimentsSettings()
-	if err != nil || !saved.CompletionNotification.Enabled || saved.CompletionNotification.AfterSeconds != 120 || !saved.MemoryEnabled || !saved.GroupSettingsEnabled || saved.CodexExecutable != "~/.local/bin/codex-team" {
+	if err != nil || !saved.CompletionNotification.Enabled || saved.CompletionNotification.AfterSeconds != 120 || !saved.MemoryEnabled || !saved.GroupSettingsEnabled || !saved.GroupCollaborationOptIn || saved.CodexExecutable != "~/.local/bin/codex-team" {
 		t.Fatalf("owner settings = %+v, %v", saved, err)
 	}
 	select {
@@ -59,7 +60,7 @@ func TestManagementExperimentsOwnerSaveAndValidation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no patched card")
 	}
-	if config.GetBridgeFeishuPresentation().CompletionNotificationEnabled || config.GetMemory().Enabled || config.GetBridgeFeishuGroupSettingsEnabled() {
+	if config.GetBridgeFeishuPresentation().CompletionNotificationEnabled || config.GetMemory().Enabled || config.GetBridgeFeishuGroupSettingsEnabled() || config.GetBridgeFeishuRequireGroupCollaborationOptIn() {
 		t.Fatal("saving must not enable the running experiment before restart confirmation")
 	}
 	resp, _, err = b.handleManagementCardAction(context.Background(), settingsCallback(managementActionExperimentsOpen, nil))
@@ -86,6 +87,7 @@ func TestManagementExperimentsOwnerSaveAndValidation(t *testing.T) {
 	event.Event.Action.FormValue["completion_seconds"] = "120"
 	delete(event.Event.Action.FormValue, "memory_enabled")
 	delete(event.Event.Action.FormValue, "group_settings_enabled")
+	delete(event.Event.Action.FormValue, "require_group_opt_in")
 	resp, _, err = b.handleManagementCardAction(context.Background(), event)
 	if err != nil || resp.Toast.Type != "success" {
 		t.Fatalf("older card save = %+v %v", resp, err)
@@ -142,7 +144,7 @@ func TestManagementExperimentsCompactList(t *testing.T) {
 }
 
 func TestManagementExperimentsInvalidSwitchRejectsWholeForm(t *testing.T) {
-	for _, field := range []string{"memory_enabled", "group_settings_enabled", "mention_turn_initiator_enabled", "reply_end_enabled"} {
+	for _, field := range []string{"memory_enabled", "group_settings_enabled", "require_group_opt_in", "mention_turn_initiator_enabled", "reply_end_enabled"} {
 		for _, invalid := range []any{"", "yes", "TRUE", false, 1, nil} {
 			t.Run(fmt.Sprintf("%s_%T_%v", field, invalid, invalid), func(t *testing.T) {
 				loadBridgeTestConfig(t, "[memory]\nenabled = true\n[bridge.feishu.group_settings]\nenabled = true\n[hub]\naddr = \"localhost:7123\"\n")
@@ -390,6 +392,13 @@ func TestManagementExperimentsOpenReturnsValidCardComponents(t *testing.T) {
 	idPattern := regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,19}$`)
 	for _, locale := range []i18n.Locale{"", i18n.English, i18n.Chinese, "fr"} {
 		card := selectManagementCardLocale(string(resp.Card.Data.(json.RawMessage)), locale)
+		label := "群协作需负责人开启"
+		if locale != "" && locale != i18n.Chinese {
+			label = "Require owner to enable group collaboration"
+		}
+		if !strings.Contains(card, label) {
+			t.Errorf("%s: missing group collaboration control label %q", locale, label)
+		}
 		findManagementButtonByAction(t, card, managementActionStatusOpen)
 		findManagementButtonByAction(t, card, managementActionExperimentsSaveRestart)
 		var doc cardDoc
@@ -417,7 +426,7 @@ func TestManagementExperimentsOpenReturnsValidCardComponents(t *testing.T) {
 
 func TestManagementExperimentsPendingStateBelongsToEachItem(t *testing.T) {
 	t.Parallel()
-	fields := []string{"completion_enabled", "group_settings_enabled", "memory_enabled"}
+	fields := []string{"completion_enabled", "group_settings_enabled", "require_group_opt_in", "memory_enabled"}
 	for _, changed := range fields {
 		t.Run(changed, func(t *testing.T) {
 			saved := config.ExperimentsSettings{CompletionNotification: config.CompletionNotificationSettings{AfterSeconds: 30}}
@@ -426,6 +435,8 @@ func TestManagementExperimentsPendingStateBelongsToEachItem(t *testing.T) {
 				saved.MemoryEnabled = true
 			} else if changed == "group_settings_enabled" {
 				saved.GroupSettingsEnabled = true
+			} else if changed == "require_group_opt_in" {
+				saved.GroupCollaborationOptIn = true
 			} else {
 				saved.CompletionNotification.Enabled = true
 			}
@@ -453,7 +464,7 @@ func TestManagementExperimentsPendingStateBelongsToEachItem(t *testing.T) {
 					}
 				}
 			}
-			if found != 3 {
+			if found != len(fields) {
 				t.Fatalf("experiment items = %d", found)
 			}
 		})

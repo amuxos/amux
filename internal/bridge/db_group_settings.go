@@ -194,7 +194,7 @@ func (b *bridgeDB) SaveGroupSettingsContext(ctx context.Context, settings GroupS
 			max_sessions_total, max_sessions_per_user, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(bridge_id, chat_id) DO UPDATE SET
-			mode=excluded.mode, default_agent=excluded.default_agent,
+			mode=excluded.mode, mode_inherited=0, default_agent=excluded.default_agent,
 			default_target=excluded.default_target, default_cwd=excluded.default_cwd,
 			default_model=excluded.default_model, default_args_json=excluded.default_args_json,
 			idle_timeout_seconds=excluded.idle_timeout_seconds, idle_timeout_inherited=excluded.idle_timeout_inherited,

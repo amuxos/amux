@@ -558,7 +558,7 @@ func TestBridgeDBWorkspaceModeIsScopedByBridgeId(t *testing.T) {
 	}
 	defer db.Close()
 
-	if err := db.SetWorkspaceMode("feishu:cli_planner", "oc-workspace", WorkspaceModeShared); err != nil {
+	if err := db.SetWorkspaceMode("feishu:cli_planner", "oc-workspace", WorkspaceModeOwnerOnly); err != nil {
 		t.Fatalf("SetWorkspaceMode planner: %v", err)
 	}
 	planner, err := db.GetWorkspace("feishu:cli_planner", "oc-workspace")
@@ -569,11 +569,11 @@ func TestBridgeDBWorkspaceModeIsScopedByBridgeId(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorkspace coder: %v", err)
 	}
-	if planner.Mode != WorkspaceModeShared {
-		t.Fatalf("planner mode = %q, want shared", planner.Mode)
+	if planner.Mode != WorkspaceModeOwnerOnly {
+		t.Fatalf("planner mode = %q, want owner_only", planner.Mode)
 	}
-	if coder.Mode != WorkspaceModeOwnerOnly {
-		t.Fatalf("coder mode = %q, want owner_only", coder.Mode)
+	if coder.Mode != WorkspaceModeShared {
+		t.Fatalf("coder mode = %q, want shared", coder.Mode)
 	}
 }
 
@@ -702,7 +702,7 @@ func TestBridgeDBDetachActiveTopicBindingForBotSession(t *testing.T) {
 	}
 }
 
-func TestBridgeDBWorkspaceDefaultsToOwnerOnly(t *testing.T) {
+func TestBridgeDBWorkspaceDefaultsToShared(t *testing.T) {
 	t.Parallel()
 	db, err := openBridgeDB(filepath.Join(t.TempDir(), "bridge.db"))
 	if err != nil {
@@ -714,8 +714,8 @@ func TestBridgeDBWorkspaceDefaultsToOwnerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorkspace: %v", err)
 	}
-	if ws.Mode != WorkspaceModeOwnerOnly {
-		t.Fatalf("workspace mode = %q, want %q", ws.Mode, WorkspaceModeOwnerOnly)
+	if ws.Mode != WorkspaceModeShared {
+		t.Fatalf("workspace mode = %q, want %q", ws.Mode, WorkspaceModeShared)
 	}
 
 	if ws.MaxSessionsTotal != 500 {
@@ -730,6 +730,52 @@ func TestBridgeDBWorkspaceDefaultsToOwnerOnly(t *testing.T) {
 	if ws.IdleTimeoutSeconds != 0 {
 		t.Fatalf("IdleTimeoutSeconds = %d, want 0", ws.IdleTimeoutSeconds)
 	}
+}
+
+func TestBridgeDBWorkspaceModeInheritsAcrossStartupAndPreservesSavedModes(t *testing.T) {
+	loadBridgeTestConfig(t, "")
+	path := filepath.Join(t.TempDir(), "bridge.db")
+	db, err := openBridgeDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bridgeID = "feishu:cli_test"
+	if err := db.SetWorkspaceMode(bridgeID, "legacy-owner-only", WorkspaceModeOwnerOnly); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	_, err = db.db.Exec(`ALTER TABLE feishu_workspaces DROP COLUMN mode_inherited`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err = openBridgeDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	checkMode := func(chatID, want string) {
+		t.Helper()
+		ws, err := db.ReadWorkspace(bridgeID, chatID)
+		if err != nil || ws.Mode != want {
+			t.Fatalf("read workspace %q = %+v, %v, want %s", chatID, ws, err, want)
+		}
+	}
+	checkMode("legacy-owner-only", WorkspaceModeOwnerOnly)
+	checkMode("inherited", WorkspaceModeShared)
+	if _, err := db.GetWorkspace(bridgeID, "inherited"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetWorkspaceMode(bridgeID, "explicit-shared", WorkspaceModeShared); err != nil {
+		t.Fatal(err)
+	}
+	loadBridgeTestConfig(t, "[bridge.feishu.experimental]\nrequire_group_collaboration_opt_in = true\n")
+	checkMode("inherited", WorkspaceModeOwnerOnly)
+	checkMode("explicit-shared", WorkspaceModeShared)
+	loadBridgeTestConfig(t, "")
+	checkMode("inherited", WorkspaceModeShared)
+	checkMode("legacy-owner-only", WorkspaceModeOwnerOnly)
 }
 
 func TestCommitSingletonBotSettingsAtomicallyUpdatesProfileAndBinding(t *testing.T) {
