@@ -316,8 +316,8 @@ func (b *Bridge) canUseBotInGroup(chatID, openID string) (bool, error) {
 	if ws == nil {
 		return false, nil
 	}
-	if ws.Kind == WorkspaceKindPrivate && b.canUseIsolatedPrivateChat(openID) {
-		return true, nil
+	if ws.Kind == WorkspaceKindPrivate {
+		return b.canUseIsolatedPrivateChat(openID), nil
 	}
 	return ws.Mode == WorkspaceModeShared, nil
 }

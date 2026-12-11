@@ -8,14 +8,21 @@ import (
 	"github.com/spf13/viper"
 )
 
+const FeishuRequireGroupCollaborationOptInKey = "bridge.feishu.experimental.require_group_collaboration_opt_in"
+
+func GetBridgeFeishuRequireGroupCollaborationOptIn() bool {
+	return viper.GetBool(FeishuRequireGroupCollaborationOptInKey)
+}
+
 // ExperimentsSettings is the installation-wide experiments form. Saving the
 // form is atomic and does not change the running process's startup settings.
 type ExperimentsSettings struct {
-	AgentExecutables       map[string]string
-	CodexExecutable        string
-	CompletionNotification CompletionNotificationSettings
-	GroupSettingsEnabled   bool
-	MemoryEnabled          bool
+	AgentExecutables        map[string]string
+	CodexExecutable         string
+	CompletionNotification  CompletionNotificationSettings
+	GroupSettingsEnabled    bool
+	GroupCollaborationOptIn bool
+	MemoryEnabled           bool
 	// SteerForeground mirrors bridge.feishu.experimental.steer_foreground.
 	// Unlike the other fields the bridge applies it live on save.
 	SteerForeground bool
@@ -41,6 +48,7 @@ type ExperimentsSettingsUpdate struct {
 	CodexExecutable               *string
 	CompletionNotification        *CompletionNotificationSettings
 	GroupSettingsEnabled          *bool
+	GroupCollaborationOptIn       *bool
 	MemoryEnabled                 *bool
 	SteerForeground               *bool
 	ShowBackgroundTasks           *bool
@@ -68,6 +76,7 @@ func GetExperimentsSettings() ExperimentsSettings {
 		CodexExecutable:               strings.TrimSpace(viper.GetString(CodexExecutableKey)),
 		CompletionNotification:        CompletionNotificationSettings{Enabled: presentation.CompletionNotificationEnabled, AfterSeconds: presentation.CompletionNotificationAfterSeconds},
 		GroupSettingsEnabled:          GetBridgeFeishuGroupSettingsEnabled(),
+		GroupCollaborationOptIn:       GetBridgeFeishuRequireGroupCollaborationOptIn(),
 		MemoryEnabled:                 GetMemory().Enabled,
 		SteerForeground:               GetBridgeFeishuSteerForeground(),
 		ShowBackgroundTasks:           GetBridgeFeishuShowBackgroundTasks(),
@@ -88,6 +97,7 @@ func experimentsSettingsFromConfig(raw map[string]any) (ExperimentsSettings, err
 		CodexExecutable:               strings.TrimSpace(v.GetString(CodexExecutableKey)),
 		CompletionNotification:        completionNotificationSettings(v),
 		GroupSettingsEnabled:          v.GetBool("bridge.feishu.group_settings.enabled"),
+		GroupCollaborationOptIn:       v.GetBool(FeishuRequireGroupCollaborationOptInKey),
 		MemoryEnabled:                 v.GetBool("memory.enabled"),
 		SteerForeground:               v.GetBool(FeishuSteerForegroundKey),
 		ShowBackgroundTasks:           v.GetBool(FeishuShowBackgroundTasksKey),
@@ -119,6 +129,7 @@ func SaveExperimentsSettings(settings ExperimentsSettings) error {
 		CodexExecutable:               &settings.CodexExecutable,
 		CompletionNotification:        &settings.CompletionNotification,
 		GroupSettingsEnabled:          &settings.GroupSettingsEnabled,
+		GroupCollaborationOptIn:       &settings.GroupCollaborationOptIn,
 		MemoryEnabled:                 &settings.MemoryEnabled,
 		SteerForeground:               &settings.SteerForeground,
 		ShowBackgroundTasks:           &settings.ShowBackgroundTasks,
@@ -167,6 +178,9 @@ func UpdateExperimentsSettings(update ExperimentsSettingsUpdate) (ExperimentsSet
 		}
 		if update.GroupSettingsEnabled != nil {
 			setNestedConfigValue(raw, strings.Split("bridge.feishu.group_settings.enabled", "."), *update.GroupSettingsEnabled)
+		}
+		if update.GroupCollaborationOptIn != nil {
+			setNestedConfigValue(raw, strings.Split(FeishuRequireGroupCollaborationOptInKey, "."), *update.GroupCollaborationOptIn)
 		}
 		if update.MemoryEnabled != nil {
 			setNestedConfigValue(raw, strings.Split("memory.enabled", "."), *update.MemoryEnabled)

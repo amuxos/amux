@@ -270,7 +270,7 @@ func TestGroupSettingsCardSaveRejectsInvalidWholeTuple(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			b, cards := groupSettingsCardTestBridge(t)
 			settings := groupSettingsTestDraft(t, b, "group-a")
-			fields := map[string]any{"group_access": WorkspaceModeShared, "group_runtime": "codex", test.key: test.value}
+			fields := map[string]any{"group_access": WorkspaceModeOwnerOnly, "group_runtime": "codex", test.key: test.value}
 			if test.key == "group_reasoning" {
 				fields["group_runtime"] = "claude"
 			}
@@ -282,7 +282,7 @@ func TestGroupSettingsCardSaveRejectsInvalidWholeTuple(t *testing.T) {
 				t.Fatalf("invalid tuple partly saved: %+v %v", saved, err)
 			}
 			workspace, err := b.db.ReadWorkspace(b.currentBridgeId(), "group-a")
-			if err != nil || workspace.Mode != WorkspaceModeOwnerOnly {
+			if err != nil || workspace.Mode != WorkspaceModeShared {
 				t.Fatalf("invalid tuple partly changed workspace: %+v %v", workspace, err)
 			}
 		})

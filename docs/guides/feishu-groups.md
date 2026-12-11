@@ -20,13 +20,15 @@ remain owner/operator responsibilities in either case.
 
 ## Let colleagues participate
 
-1. Ensure the bot is in the target group and you are its configured amux owner.
-2. Mention the actual bot and send `开启协作模式`. This literal Chinese phrase is
-   a recognized command, not a request for the Agent to infer a configuration edit.
-3. Mention the bot with `/amux` and verify the group's access mode.
-4. Have a colleague mention it with a small request in a new topic to verify
-   both access and execution prerequisites.
-5. To withdraw group collaboration, the owner sends `关闭协作模式` and checks status again.
+Once a configured bot joins a new group, members can mention it to start work.
+The owner can require explicit activation for groups that inherit the default
+by turning on **Require owner to enable group collaboration** in private
+`/amux` → Experiments and confirming the restart.
+
+In an owner-only group, the owner mentions the bot with `开启协作模式`.
+To restrict a group to the owner, use `关闭协作模式` with a mention. These
+commands set the group's access mode. Mention the bot with `/amux` to check
+the current mode.
 
 Collaboration controls group admission. An installation with execution identity
 management may also require identity enrollment or service membership. Enabling

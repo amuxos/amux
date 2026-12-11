@@ -432,6 +432,11 @@ func (b *bridgeDB) migrate() error {
 	if err := b.addColumnIfMissing(`ALTER TABLE feishu_workspaces ADD COLUMN idle_timeout_inherited INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	// Older rows cannot distinguish a deliberate restriction from the old
+	// default. Retain their saved modes and let new groups inherit.
+	if err := b.addColumnIfMissing(`ALTER TABLE feishu_workspaces ADD COLUMN mode_inherited INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	if ok, err := b.columnExists("lark_chats", "sandbox_id"); err != nil {
 		return err
 	} else if ok {

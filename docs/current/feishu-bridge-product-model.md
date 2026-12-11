@@ -108,10 +108,21 @@ Personal and team governance control access independently of system hosting
 topology. Owner operations are distinct from ordinary conversation actions.
 
 The owner-only Experiments page contains separate switches for long-conversation
-completion notifications, per-group settings, Agent memory, foreground steering,
+completion notifications, per-group settings, requiring owner approval for group
+collaboration, Agent memory, foreground steering,
 background-task progress cards, reply-end private notifications, and mentioning
 Turn initiators after final replies complete. All are off by default. Agent
 memory uses the installation-wide `memory.enabled` key.
+
+`bridge.feishu.experimental.require_group_collaboration_opt_in` applies to all
+Bot Profiles after a Hub restart. With the switch off, a group that inherits
+the default admits members who mention the Bot. With it on, the group starts
+with owner-only access until the owner enables collaboration. Both regular and
+topic groups inherit the default when first seen. Existing workspace modes and
+modes explicitly saved through group commands or group-scoped settings take
+precedence. Private chats keep their own access rules. Bot owner setup,
+topic controls and execution authorization apply independently.
+
 Each enabled long-conversation completion, waiting or failure notification is
 rendered separately for its private-message recipient and includes one native
 mention of that recipient. Background child-Agent completion turns remain

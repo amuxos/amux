@@ -135,7 +135,7 @@ func TestGroupSettingsRejectInvalidSaveWithoutPartialWorkspaceWrite(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Mode = WorkspaceModeShared
+	draft.Mode = WorkspaceModeOwnerOnly
 	draft.DefaultRuntimeRef = "missing/runtime"
 	if _, err := b.applyGroupSettings(context.Background(), draft, 0, "owner"); err == nil {
 		t.Fatal("accepted invalid runtime")
@@ -147,7 +147,7 @@ func TestGroupSettingsRejectInvalidSaveWithoutPartialWorkspaceWrite(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws.Mode != WorkspaceModeOwnerOnly {
+	if ws.Mode != WorkspaceModeShared {
 		t.Fatalf("partially changed workspace: %+v", ws)
 	}
 	if _, err := b.applyGroupSettings(context.Background(), draft, 0, "member"); err == nil {

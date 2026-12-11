@@ -12,6 +12,7 @@ import (
 	bridgeprompt "github.com/amuxos/amux/internal/bridge/prompt"
 	"github.com/amuxos/amux/internal/bridge/threadcontext"
 	"github.com/amuxos/amux/internal/config"
+	"github.com/amuxos/amux/internal/i18n"
 	"github.com/amuxos/amux/internal/session"
 	"github.com/rs/zerolog/log"
 )
@@ -420,12 +421,11 @@ func (b *Bridge) handleWorkspaceRootCommandReply(ctx context.Context, chatID, ro
 		if err := b.saveProfileSecrets(); err == nil {
 			log.Info().Str("chat_id", chatID).Str("open_id", b.secrets.OpenId).Msg("bridge: configured workspace from /workspace init")
 		}
-		if b.db != nil {
-			if _, err := b.db.GetWorkspace(b.currentBridgeId(), chatID); err != nil {
-				return err
-			}
+		ws, err := b.currentWorkspace(chatID)
+		if err != nil {
+			return err
 		}
-		return b.notifyRootCommand(ctx, chatID, rootMsgID, workspaceInitSuccessText(chatID))
+		return b.notifyRootCommand(ctx, chatID, rootMsgID, workspaceInitSuccessText(chatID, ws.Mode, b.guideLocale(openID)))
 	}
 	if b.workspaceChatID() == "" {
 		isWorkspace, err := b.isWorkspaceChat(chatID)
@@ -579,8 +579,8 @@ func workspaceCommandUsage() string {
 func workspaceIdleTimeoutUsage() string {
 	return "用法：/workspace idle-timeout <0|seconds>，0 表示关闭；正数必须不少于 60 秒。"
 }
-func workspaceInitSuccessText(chatID string) string {
-	return fmt.Sprintf("✅ 已将此群配置为 amux workspace\n"+"chat_id: %s\n"+"默认模式：owner_only\n\n"+"下一步：\n"+"1. 新建一个话题/thread，根消息可以写任务标题或背景，不需要命令。\n"+"2. 在这个 thread 的回复里发送 /run 创建新 session，或发送 /bind 接入或接管已有 session；同一 session 仍只有一个 active 话题。\n"+"3. 之后继续在同一 thread 里对话、查看状态或控制 session。\n\n"+"Workspace 管理命令：\n"+"/workspace status                   — 查看 workspace 状态\n"+"/workspace defaults                 — 查看 workspace 默认 session 配置\n"+"/workspace mode owner_only|shared   — 切换 workspace 模式\n"+"/workspace default-target <target|default> — 设置或清空默认 target\n"+"/workspace default-cwd <dir|default>       — 设置或清空默认 cwd\n"+"/workspace default-model <model|default>   — 设置或清空默认 model\n"+"/workspace default-args -- <args...>       — 设置默认 agent 参数\n"+"/workspace default-args clear              — 清空默认 agent 参数\n"+"/workspace idle-timeout <0|seconds>        — 设置自动 sleep 空闲时间，0 表示关闭\n"+"/help                               — 显示 workspace 帮助\n\n"+"%s", chatID, sessionEntryHelpText())
+func workspaceInitSuccessText(chatID, mode string, locale i18n.Locale) string {
+	return fmt.Sprintf("✅ 已将此群配置为 amux workspace\n"+"chat_id: %s\n"+"%s\n\n"+"下一步：\n"+"1. 新建一个话题/thread，根消息可以写任务标题或背景，不需要命令。\n"+"2. 在这个 thread 的回复里发送 /run 创建新 session，或发送 /bind 接入或接管已有 session；同一 session 仍只有一个 active 话题。\n"+"3. 之后继续在同一 thread 里对话、查看状态或控制 session。\n\n"+"Workspace 管理命令：\n"+"/workspace status                   — 查看 workspace 状态\n"+"/workspace defaults                 — 查看 workspace 默认 session 配置\n"+"/workspace mode owner_only|shared   — 切换 workspace 模式\n"+"/workspace default-target <target|default> — 设置或清空默认 target\n"+"/workspace default-cwd <dir|default>       — 设置或清空默认 cwd\n"+"/workspace default-model <model|default>   — 设置或清空默认 model\n"+"/workspace default-args -- <args...>       — 设置默认 agent 参数\n"+"/workspace default-args clear              — 清空默认 agent 参数\n"+"/workspace idle-timeout <0|seconds>        — 设置自动 sleep 空闲时间，0 表示关闭\n"+"/help                               — 显示 workspace 帮助\n\n"+"%s", chatID, managementCopy("management.group.access.current.mode", mode).For(locale), sessionEntryHelpText())
 }
 func parseWorkspaceIdleTimeoutSeconds(raw string) (int, bool) {
 	raw = strings.TrimSpace(strings.ToLower(raw))
