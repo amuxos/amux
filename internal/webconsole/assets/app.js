@@ -98,7 +98,7 @@
   function routeFromHash(hash) {
     const text = String(hash || '').replace(/^#\/?/, '');
     const [page, query] = text.split('?');
-    const allowed = ['overview', 'sessions', 'session', 'tasks', 'task', 'instances', 'instance', 'schedules', 'schedule', 'bots', 'groups', 'profiles', 'profile', 'packs', 'credentials', 'settings', 'workspace', 'isolated-usage'];
+    const allowed = ['overview', 'statistics', 'sessions', 'session', 'tasks', 'task', 'instances', 'instance', 'schedules', 'schedule', 'bots', 'groups', 'profiles', 'profile', 'packs', 'credentials', 'settings', 'workspace', 'isolated-usage'];
     return { page: allowed.includes(page) ? page : 'overview', params: Object.fromEntries(new URLSearchParams(query || '')) };
   }
   class APIError extends Error {
@@ -116,12 +116,13 @@
     routeError: null, busy: false, generation: 0, timeline: new Map(), streams: null, modal: null, navOpen: false,
     expiryTimer: null, tickTimer: null
   };
-  const navGroups = [['operations', ['overview', 'sessions', 'tasks', 'instances', 'schedules']], ['connectionsGroup', ['workspace', 'bots', 'groups', 'isolated-usage']], ['resources', ['profiles', 'packs']], ['system', ['credentials', 'settings']]];
+  const navGroups = [['operations', ['overview', 'statistics', 'sessions', 'tasks', 'instances', 'schedules']], ['connectionsGroup', ['workspace', 'bots', 'groups', 'isolated-usage']], ['resources', ['profiles', 'packs']], ['system', ['credentials', 'settings']]];
   const pageKeys = { task: 'tasks', instance: 'instances', profile: 'profiles', session: 'sessions', schedule: 'schedules' };
   const detailKeys = { task: 'taskDetail', instance: 'instanceDetail', profile: 'profileDetail', session: 'session', schedule: 'schedule' };
   const icons = {
     workspace: 'M3 4h18v15H3z M6 9l3 3-3 3 M12 15h5',
     'isolated-usage': 'M4 4v16h16 M8 16v-4 M13 16V8 M18 16V5',
+    statistics: 'M3 4v16h18 M6 15l4-5 4 3 6-8',
     overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     sessions: 'M4 4h16v12H9l-5 4z M8 8h8 M8 12h5', tasks: 'm12 3 10 5-10 5L2 8z M3 13l9 5 9-5 M3 18l9 5 9-5',
     instances: 'M8 3h8v7H8z M3 16h7v5H3z M14 16h7v5h-7z M12 10v3 M6 16v-3h12v3',
@@ -489,7 +490,7 @@
       host.replaceChildren(title(pageKeys[state.route.page] || state.route.page), e('div', { class: 'banner bad', role: 'alert' }, e('div', { class: 'grow' }, e('strong', { text: t('unavailable') }), e('p', { text: errorMessage(state.routeError) })), button('retry', () => loadRoute(), '', 'refresh'))); return;
     }
     const page = state.route.page;
-    const renders = { workspace: renderWorkspace, 'isolated-usage': renderIsolatedUsage, overview: renderOverview, sessions: renderSessions, session: renderSession, tasks: renderTasks, task: renderTask, instances: renderInstances, instance: renderInstance, schedules: renderSchedules, schedule: renderSchedule, bots: renderBots, groups: renderGroups, profiles: renderProfiles, profile: renderProfile, packs: renderPacks, credentials: renderCredentials, settings: renderSettings };
+    const renders = { workspace: renderWorkspace, 'isolated-usage': renderIsolatedUsage, overview: renderOverview, statistics: renderStatistics, sessions: renderSessions, session: renderSession, tasks: renderTasks, task: renderTask, instances: renderInstances, instance: renderInstance, schedules: renderSchedules, schedule: renderSchedule, bots: renderBots, groups: renderGroups, profiles: renderProfiles, profile: renderProfile, packs: renderPacks, credentials: renderCredentials, settings: renderSettings };
     const content = renders[page](snapshot || {});
     replace(host, warnings(snapshot), state.routeError ? e('div', { class: 'banner warn', role: 'status' }, e('div', { class: 'grow' }, e('strong', { text: t('staleData') }), e('p', { text: errorMessage(state.routeError) })), button('retry', () => loadRoute(), '', 'refresh')) : null, state.loading ? e('div', { class: 'rail', role: 'status' }, e('span', { class: 'loading-mark' }), t('loading')) : null, content);
     if (page === 'session') drawTimeline();
@@ -660,6 +661,86 @@
       e('div', { class: 'grow' }, e('h3', { class: 'one-line' }, e('button', { type: 'button', class: 'link-button', title: firstLine(item.task), text: taskTitle(item), onclick: open })), e('p', { class: 'row-sub' }, timeCell(item.requested_at), ' · ', String(item.agent_profile || '').replace(/@[0-9a-f]{12,}$/i, '') || item.agent_type || shortID(taskID(item)))),
       badge(item.status || item.state));
   }
+  function renderStatistics(snapshot) {
+    const range = state.route.params.range || '24h';
+    const controls = ['24h', '7d', '30d'].map(value => [value, t('statisticsRange.' + value)]);
+    const report = snapshot.report;
+    const header = title('statistics', 'statisticsScope', [refreshButton()]);
+    const ranges = tabs(controls, range, value => navigate('statistics', { range: value }));
+    if (!report) return [header, ranges, empty('unavailable', false, true)];
+    const reporting = snapshot.reporting_runtimes;
+    const connected = snapshot.connected_runtimes;
+    const covered = reporting != null && reporting === connected && reporting > 0;
+    const coverage = t(reporting == null ? 'statisticsCoverageUnknown' : 'statisticsCoverage', { reporting, connected });
+    const scope = e('div', { class: 'statistics-scope' }, ranges, e('span', { class: covered ? 'muted' : 'badge warn', text: coverage }));
+    if (reporting === 0) return [header, scope, empty('statisticsNoRuntime', 'statisticsNoRuntimeHint')];
+
+    const n = value => value.toLocaleString(language());
+    const resolved = report.succeeded + report.failed;
+    const rate = resolved ? (report.succeeded / resolved).toLocaleString(language(), { style: 'percent', maximumFractionDigits: 1 }) : '—';
+    const duration = ms => ms == null ? '—' : (ms / 1000).toLocaleString(language(), { style: 'unit', unit: 'second', unitDisplay: 'short', maximumFractionDigits: 2 });
+    const metrics = [
+      ['statisticsTotal', 'tasks', n(report.total), t('statisticsOpenCancelled', { open: n(report.unfinished), cancelled: n(report.cancelled) })],
+      ['statisticsSuccess', 'check', rate, t('statisticsDenominator', { success: n(report.succeeded), resolved: n(resolved) })],
+      ['statisticsFailed', 'alert', n(report.failed), t('statisticsTimeouts', { count: n(report.timed_out) })],
+      ['statisticsLatency', 'schedules', e('div', { class: 'statistics-percentiles' }, [['P50', report.p50_ms], ['P95', report.p95_ms]].map(([label, ms]) =>
+        e('span', {}, e('strong', { text: duration(ms) }), e('small', { text: label })))), t('statisticsSamples', { count: n(report.duration_samples) })]
+    ];
+    const failures = report.recent_failures.map(run => e('div', { class: 'run-row' },
+      e('div', { class: 'grow' }, e('a', { class: 'mono', href: '#task?' + new URLSearchParams({ task_id: run.id }), text: run.id }),
+        e('p', { class: 'row-sub' }, run.profile ? [shortRef(run.profile), ' · '] : null, timeCell(run.requested_at))), badge(run.status)));
+    return [header, scope, e('div', { class: 'stats task-statistics' }, metrics.map(([key, glyph, value, hint], i) =>
+      e('div', { class: 'stat metric-' + i }, e('span', { class: 'metric-label' }, icon(glyph, 16), t(key)), typeof value === 'string' ? e('strong', { text: value }) : value, e('p', { text: hint })))),
+      e('div', { class: 'stack' }, section('statisticsTrend', report.total ? statisticsTrend(report, range) : empty('statisticsNoRuns', false, true),
+        e('span', { class: 'muted small', text: t(range === '24h' ? 'statisticsHourly' : 'statisticsDaily') })),
+      section('statisticsRecentFailures', failures.length ? failures : empty('statisticsNoFailures', false, true)))];
+  }
+
+  function statisticsTrend(report, range) {
+    const buckets = report.buckets;
+    const chart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    chart.setAttribute('viewBox', '0 0 1000 120');
+    chart.setAttribute('preserveAspectRatio', 'none');
+    chart.setAttribute('aria-hidden', 'true');
+    function shape(tag, attrs, parent = chart) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+      parent.appendChild(el);
+      return el;
+    }
+    const max = Math.max(1, ...buckets.map(b => b.total));
+    const x = i => (i + 0.5) * 1000 / buckets.length;
+    const y = value => 116 - 112 * value / max;
+    const points = key => buckets.map((b, i) => x(i) + ',' + y(b[key])).join(' ');
+    for (const height of [4, 60, 116]) shape('line', { x1: 0, x2: 1000, y1: height, y2: height, class: 'trend-grid' });
+    shape('polygon', { points: x(0) + ',116 ' + points('total') + ' ' + x(buckets.length - 1) + ',116', class: 'trend-fill' });
+    for (const key of ['total', 'failed']) shape('polyline', { points: points(key), class: 'trend-line trend-' + key });
+    const cursor = shape('line', { y1: 4, y2: 116, class: 'trend-cursor' });
+    const readout = e('p', { class: 'trend-readout' });
+    const ends = i => buckets[i + 1]?.start || report.end;
+    function interval(i) { return date(buckets[i].start) + ' – ' + date(ends(i)); }
+    function describe(i) {
+      return t('statisticsPoint', { interval: interval(i), total: buckets[i].total, failed: buckets[i].failed });
+    }
+    function select(i) {
+      cursor.setAttribute('x1', x(i)); cursor.setAttribute('x2', x(i));
+      readout.textContent = describe(i);
+    }
+    buckets.forEach((b, i) => {
+      const target = shape('rect', { x: 1000 * i / buckets.length, y: 0, width: 1000 / buckets.length, height: 120, fill: 'transparent' });
+      for (const event of ['pointerenter', 'click']) target.addEventListener(event, () => select(i));
+    });
+    select(buckets.length - 1);
+    const labels = new Intl.DateTimeFormat(language(), range === '24h' ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric' });
+    const legend = e('div', { class: 'trend-legend' }, ['total', 'failed'].map(key => e('span', { class: 'legend-' + key, text: t(key === 'total' ? 'statisticsTotal' : 'statisticsFailed') })));
+    const table = e('details', { class: 'trend-details' }, e('summary', { text: t('statisticsIntervals') }),
+      e('table', {}, e('thead', {}, e('tr', {}, ['statisticsInterval', 'statisticsTotal', 'statisticsFailed'].map(key => e('th', { scope: 'col', text: t(key) })))),
+        e('tbody', {}, buckets.map((b, i) => e('tr', {}, e('td', { text: interval(i) }), e('td', { text: b.total }), e('td', { text: b.failed }))))));
+    return e('div', { class: 'panel-body' }, legend, e('div', { class: 'trend-plot' },
+      e('div', { class: 'trend-scale', 'aria-hidden': true }, e('span', { text: max }), e('span', { text: '0' })), chart),
+      e('div', { class: 'trend-axis', 'aria-hidden': true }, [report.start, buckets[Math.floor(buckets.length / 2)].start, report.end].map(at => e('span', { text: labels.format(new Date(at)) }))), readout, table);
+  }
+
   function renderOverview(snapshot) {
     const sessions = list(snapshot, 'sessions'); const counts = deriveCounts(sessions);
     const current = sessions.filter(s => !isArchived(s));

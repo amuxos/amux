@@ -70,6 +70,16 @@ linked creator identity, and alert controls use the Bot administrator identity.
 For a known group, a linked Bot owner can open the group’s `/amux` view from Groups, manage that group and select an active topic to read its current expert and status.
 Opening a workspace starts no Agent work. Restart and upgrade can close the console.
 
+Task statistics lists TaskRuns visible to the operator on responding Runtimes.
+The 24-hour, 7-day and 30-day windows select retained runs by request time.
+The trend groups these requests into consecutive one-hour or 24-hour intervals.
+Failures include timeouts. Success rate divides successes by successes plus
+failures; cancellations and unfinished runs are counted separately. P50 and P95
+use nearest ranks over terminal runs with valid start and finish times, and show
+the sample count. An empty sample has no rate or percentile. Recent failures
+link to Task details. Runtime coverage accompanies the report; pruned runs
+and disconnected Runtimes are outside its scope.
+
 The overview links each Session metric to the matching list, including live
 Sessions, confirmed work, requests for attention and sleeping Sessions. Operators
 can return to the full list, clear filters, and search across management sections.

@@ -454,6 +454,10 @@ func (r *Runner) TaskExists(id string) (bool, error) {
 // List returns all known TaskRun records.
 func (r *Runner) List() ([]*TaskRun, error) { return r.opts.Store.List() }
 
+func (r *Runner) StatisticsSince(ctx context.Context, since time.Time) ([]RunStatistic, error) {
+	return r.opts.Store.StatisticsSince(ctx, since)
+}
+
 // IDsByParent returns one page of child IDs without loading task inputs or results.
 func (r *Runner) IDsByParent(ctx context.Context, parent, after string, limit int) ([]string, error) {
 	if parent == "" || limit <= 0 {

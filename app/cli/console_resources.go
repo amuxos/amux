@@ -135,7 +135,7 @@ func consoleHasAction(resource, action string) bool {
 
 func (b *consoleBackend) snapshotResource(ctx context.Context, resource string, query url.Values) (any, error) {
 	switch resource {
-	case "overview", "sessions", "session", "tasks", "task", "instances", "instance", "schedules", "schedule", "profiles", "profile", "packs", "usage", "credentials", "catalogs":
+	case "overview", "statistics", "sessions", "session", "tasks", "task", "instances", "instance", "schedules", "schedule", "profiles", "profile", "packs", "usage", "credentials", "catalogs":
 	default:
 		return nil, errConsoleResourceNotFound
 	}
@@ -147,6 +147,8 @@ func (b *consoleBackend) snapshotResource(ctx context.Context, resource string, 
 	switch resource {
 	case "overview":
 		value, err = b.consoleOverview(ctx)
+	case "statistics":
+		value, err = b.consoleStatistics(ctx, query)
 	case "sessions", "session":
 		value, err = b.consoleSessions(ctx, resource, query)
 	case "tasks", "task":
@@ -178,7 +180,7 @@ func (b *consoleBackend) snapshotResource(ctx context.Context, resource string, 
 func (b *consoleBackend) executeResource(ctx context.Context, resource, action string, data json.RawMessage) (any, error) {
 	switch resource {
 	case "sessions", "session", "tasks", "task", "instances", "instance", "schedules", "schedule", "packs", "credentials":
-	case "overview", "profiles", "profile", "catalogs":
+	case "overview", "statistics", "profiles", "profile", "catalogs":
 		return nil, consoleInvalid("unsupported_action", "")
 	default:
 		return nil, errConsoleResourceNotFound

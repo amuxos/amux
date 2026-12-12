@@ -267,6 +267,14 @@ func TestListSubtasksFiltersOtherPrincipalsTasks(t *testing.T) {
 		t.Fatalf("legacy-host task filtered out for owner: %v", ids)
 	}
 
+	statistics, err := r.ListSubtasks(actorCtx(ownerCred.Token), &pb.ListSubtasksRequest{StatisticsSinceUnix: 1})
+	if err != nil || statistics.GetReportingRuntimes() != 1 || statistics.GetConnectedRuntimes() != 1 {
+		t.Fatalf("statistics coverage: %v, %v", statistics, err)
+	}
+	if got := taskIDsInList(t, statistics.TasksJson); len(got) != len(ids) || contains(got, "task-theirs") {
+		t.Fatalf("statistics visibility: %v", got)
+	}
+
 	// A caller with no credential sees the legacy-host rows but none of the
 	// identified rows — an empty identified view, not an error, not the rows.
 	out, err = r.ListSubtasks(authlessCtx(), &pb.ListSubtasksRequest{})
@@ -806,5 +814,27 @@ func TestListAgentInstancesShowsAllPrincipalsInstancesWithoutIsolation(t *testin
 	ids := instanceIDsInList(out.Instances)
 	if !contains(ids, "inst-mine") || !contains(ids, "inst-theirs") {
 		t.Fatalf("list without isolation = %v, want both principals' instances", ids)
+	}
+}
+
+func TestTaskStatisticsReportsPartialRuntimeCoverage(t *testing.T) {
+	req := &pb.ListSubtasksRequest{StatisticsSinceUnix: 123}
+	h := &fakeRouterHub{targets: targets("empty", "unavailable", "malformed"), routeFn: func(id, method string, payload interface{}) (*pb.TunnelMsg, error) {
+		if method != pb.TaskMethodList || payload.(*pb.ListSubtasksRequest).GetStatisticsSinceUnix() != req.StatisticsSinceUnix {
+			t.Fatalf("statistics window not forwarded to %s", id)
+		}
+		switch id {
+		case "unavailable":
+			return nil, status.Error(codes.Unavailable, "runtime unavailable")
+		case "malformed":
+			return &pb.TunnelMsg{Payload: []byte("invalid")}, nil
+		default:
+			return respJSON(t, &pb.ListSubtasksResponse{}), nil
+		}
+	}}
+	r := newTaskRouter(h, &fakeScheduler{}, newTaskIndex(), nil)
+	out, err := r.ListSubtasks(t.Context(), req)
+	if err != nil || out.GetConnectedRuntimes() != 3 || out.GetReportingRuntimes() != 1 || len(out.TasksJson) != 0 {
+		t.Fatalf("partial coverage: %+v, %v", out, err)
 	}
 }

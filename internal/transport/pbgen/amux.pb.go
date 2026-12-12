@@ -11080,9 +11080,12 @@ func (x *GetSubtaskResponse) GetTaskJson() []byte {
 }
 
 type ListSubtasksRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Positive values request only statistics fields and authorization provenance
+	// for retained runs requested at or after this Unix second.
+	StatisticsSinceUnix int64 `protobuf:"varint,1,opt,name=statistics_since_unix,json=statisticsSinceUnix,proto3" json:"statistics_since_unix,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ListSubtasksRequest) Reset() {
@@ -11115,11 +11118,21 @@ func (*ListSubtasksRequest) Descriptor() ([]byte, []int) {
 	return file_amux_v1_amux_proto_rawDescGZIP(), []int{152}
 }
 
+func (x *ListSubtasksRequest) GetStatisticsSinceUnix() int64 {
+	if x != nil {
+		return x.StatisticsSinceUnix
+	}
+	return 0
+}
+
 type ListSubtasksResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TasksJson     [][]byte               `protobuf:"bytes,1,rep,name=tasks_json,json=tasksJson,proto3" json:"tasks_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	TasksJson [][]byte               `protobuf:"bytes,1,rep,name=tasks_json,json=tasksJson,proto3" json:"tasks_json,omitempty"`
+	// Present on statistics reads from Hubs that report fan-out coverage.
+	ReportingRuntimes *int32 `protobuf:"varint,2,opt,name=reporting_runtimes,json=reportingRuntimes,proto3,oneof" json:"reporting_runtimes,omitempty"`
+	ConnectedRuntimes int32  `protobuf:"varint,3,opt,name=connected_runtimes,json=connectedRuntimes,proto3" json:"connected_runtimes,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ListSubtasksResponse) Reset() {
@@ -11157,6 +11170,20 @@ func (x *ListSubtasksResponse) GetTasksJson() [][]byte {
 		return x.TasksJson
 	}
 	return nil
+}
+
+func (x *ListSubtasksResponse) GetReportingRuntimes() int32 {
+	if x != nil && x.ReportingRuntimes != nil {
+		return *x.ReportingRuntimes
+	}
+	return 0
+}
+
+func (x *ListSubtasksResponse) GetConnectedRuntimes() int32 {
+	if x != nil {
+		return x.ConnectedRuntimes
+	}
+	return 0
 }
 
 type PruneSubtasksRequest struct {
@@ -18229,11 +18256,15 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\x11GetSubtaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"1\n" +
 	"\x12GetSubtaskResponse\x12\x1b\n" +
-	"\ttask_json\x18\x01 \x01(\fR\btaskJson\"\x15\n" +
-	"\x13ListSubtasksRequest\"5\n" +
+	"\ttask_json\x18\x01 \x01(\fR\btaskJson\"I\n" +
+	"\x13ListSubtasksRequest\x122\n" +
+	"\x15statistics_since_unix\x18\x01 \x01(\x03R\x13statisticsSinceUnix\"\xaf\x01\n" +
 	"\x14ListSubtasksResponse\x12\x1d\n" +
 	"\n" +
-	"tasks_json\x18\x01 \x03(\fR\ttasksJson\"y\n" +
+	"tasks_json\x18\x01 \x03(\fR\ttasksJson\x122\n" +
+	"\x12reporting_runtimes\x18\x02 \x01(\x05H\x00R\x11reportingRuntimes\x88\x01\x01\x12-\n" +
+	"\x12connected_runtimes\x18\x03 \x01(\x05R\x11connectedRuntimesB\x15\n" +
+	"\x13_reporting_runtimes\"y\n" +
 	"\x14PruneSubtasksRequest\x12\x17\n" +
 	"\adry_run\x18\x01 \x01(\bR\x06dryRun\x12,\n" +
 	"\x12older_than_seconds\x18\x02 \x01(\x03R\x10olderThanSeconds\x12\x1a\n" +
@@ -19462,6 +19493,7 @@ func file_amux_v1_amux_proto_init() {
 		(*InputPart_Text)(nil),
 		(*InputPart_Image)(nil),
 	}
+	file_amux_v1_amux_proto_msgTypes[153].OneofWrappers = []any{}
 	file_amux_v1_amux_proto_msgTypes[210].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

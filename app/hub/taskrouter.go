@@ -743,16 +743,24 @@ func (r *taskRouter) getSubtaskForControlPlane(ctx context.Context, id string) (
 // ListSubtasks fans out to every connected runtime and merges their tasks,
 // repopulating the placement index from what it learns (a recovery path after an
 // amuxd restart dropped the in-memory index).
-func (r *taskRouter) ListSubtasks(ctx context.Context, _ *pb.ListSubtasksRequest) (*pb.ListSubtasksResponse, error) {
+func (r *taskRouter) ListSubtasks(ctx context.Context, req *pb.ListSubtasksRequest) (*pb.ListSubtasksResponse, error) {
 	out := &pb.ListSubtasksResponse{}
-	for _, t := range r.hub.ListTargets() {
-		resp, err := r.hub.Route(ctx, t.Id, pb.TaskMethodList, &pb.ListSubtasksRequest{})
+	targets := r.hub.ListTargets()
+	if req.GetStatisticsSinceUnix() > 0 {
+		out.ConnectedRuntimes = int32(len(targets))
+		out.ReportingRuntimes = new(int32)
+	}
+	for _, t := range targets {
+		resp, err := r.hub.Route(ctx, t.Id, pb.TaskMethodList, req)
 		if err != nil {
 			continue // a runtime that can't answer (no task plane / transient) is skipped
 		}
 		var lr pb.ListSubtasksResponse
-		if json.Unmarshal(resp.Payload, &lr) != nil {
+		if resp == nil || json.Unmarshal(resp.Payload, &lr) != nil {
 			continue
+		}
+		if out.ReportingRuntimes != nil {
+			(*out.ReportingRuntimes)++
 		}
 		for _, tj := range lr.TasksJson {
 			out.TasksJson = append(out.TasksJson, tj)
