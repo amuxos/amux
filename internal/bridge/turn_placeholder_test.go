@@ -255,6 +255,33 @@ func TestSubtaskTurnGetsNoPlaceholder(t *testing.T) {
 	}
 }
 
+func TestSubtaskTurnUsesBubbleThenCombinedResult(t *testing.T) {
+	h := newPlaceholderHarnessWithMode(t, config.FeishuTurnProcessBubble, false)
+	h.emit("turn-1", 1, "subtask", agentstream.TurnStarted{InputSummary: "[后台任务完成] task_id=t1"})
+	// A background-completion report is a Turn like any other: its process
+	// opens the native bubble instead of falling back to inline cards.
+	if frame := waitLifecycleSignal(t, h.bubbles); !strings.Contains(frame, "RUN_STARTED") {
+		t.Fatalf("subtask turn did not open its bubble: %s", frame)
+	}
+	if n := h.cardCount(); n != 0 {
+		t.Fatalf("subtask turn opened an inline card; got %d CardKit creates", n)
+	}
+	h.emit("turn-1", 1, "agent", agentstream.ResultObserved{Text: "后台结果"})
+	h.emit("turn-1", 1, "agent", agentstream.TurnFinished{Terminal: agentstream.Terminal{Outcome: agentstream.OutcomeSuccess, Code: "completed"}})
+	if frame := waitLifecycleSignal(t, h.bubbles); !strings.Contains(frame, "RUN_FINISHED") {
+		t.Fatalf("terminal bubble update = %s", frame)
+	}
+	result := waitLifecycleSignal(t, h.created)
+	if !strings.Contains(result, "后台结果") || !strings.Contains(result, cardKitExecutionSummaryID) {
+		t.Fatalf("merged bubble result = %s", result)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.messages) != 1 {
+		t.Fatalf("one final card required for the Turn, got %d interactive messages", len(h.messages))
+	}
+}
+
 func TestQueuedTurnGetsPlaceholderOnlyWhenItStarts(t *testing.T) {
 	h := newPlaceholderHarness(t)
 	h.emit("turn-1", 1, "lark", agentstream.TurnStarted{InputSummary: "first"})

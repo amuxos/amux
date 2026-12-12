@@ -67,7 +67,7 @@ func TestBackgroundTaskCardsHiddenByDefault(t *testing.T) {
 	t.Parallel()
 	b := &Bridge{}
 	b.subtasks = &streamingSubtaskReader{}
-	b.startSubtaskCards(&LarkChat{RootMsgID: "r"}, []subtaskProgress{{ID: "task-1"}})
+	b.startSubtaskCards(&LarkChat{RootMsgID: "r"}, []subtaskProgress{{ID: "task-1"}}, func() string { return config.FeishuThinkingProcessExpanded })
 	b.subtaskCardMu.Lock()
 	n := len(b.subtaskCards)
 	b.subtaskCardMu.Unlock()

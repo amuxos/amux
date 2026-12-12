@@ -547,6 +547,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 		activity := &toolActivityState{}
 		subtaskChat := &LarkChat{
 			BridgeId:    streamChat.BridgeId,
+			ChatID:      streamChat.ChatID,
 			RootMsgID:   streamChat.RootMsgID,
 			TargetID:    streamChat.TargetID,
 			SessionName: streamChat.SessionName,
@@ -880,9 +881,11 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 							placeholder.Reset()
 							view := presenter.EnsureActivity()
 							wantPlaceholder := shouldShowTurnPlaceholder(action.Source)
-							if wantPlaceholder {
-								current.bubble.start(ctx)
-							}
+							// The display mode belongs to the Turn, not to its source:
+							// a background-completion report opens its native bubble
+							// like any other Turn. Only the inline waiting card stays
+							// silent for it until the agent produces output.
+							current.bubble.start(ctx)
 							if bubbleOnly() {
 								state.SetActivityView(view)
 							} else if view != nil && (wantPlaceholder || distributionActivityPossiblyQueued(streamChat.AgentType, view)) {
@@ -1184,7 +1187,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 						// the next turn re-reads the queue when it starts.
 						b.setQueueNotice(rootMsgID, 0, false)
 						b.refreshSubtaskProgress(activity, targetID, sessionName)
-						b.startSubtaskCards(subtaskChat, activity.Subtasks())
+						b.startSubtaskCards(subtaskChat, activity.Subtasks(), thinkingProcess)
 						recoveryClaimed := b.isTurnRecoveryClaimed(action.Turn.ID)
 						turnStatus := "done"
 						switch {
@@ -1360,7 +1363,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 						activity.TurnStartedAt(),
 						time.Now(),
 					)
-					b.startSubtaskCards(subtaskChat, subtasks)
+					b.startSubtaskCards(subtaskChat, subtasks, thinkingProcess)
 				}
 			}
 		}()
@@ -1425,7 +1428,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 						continue
 					}
 					b.refreshSubtaskProgress(activity, targetID, sessionName)
-					b.startSubtaskCards(subtaskChat, activity.Subtasks())
+					b.startSubtaskCards(subtaskChat, activity.Subtasks(), thinkingProcess)
 					view := state.ActivityView()
 					if len(activity.Subtasks()) > 0 && view == nil {
 						view = presenter.EnsureActivity()

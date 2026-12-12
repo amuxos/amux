@@ -53,6 +53,10 @@ type subtaskCardState struct {
 	lastAt    time.Time
 	presenter *agentui.Presenter
 	activity  *agentui.ActivityView
+	// bubbleMode is fixed when the card starts, as a Turn's display mode is
+	// fixed at its start. bubbleConfirmed follows the native bubble, so the
+	// card drops its process details only while the bubble shows them.
+	bubbleMode, bubbleConfirmed bool
 }
 
 func newSubtaskCardState(progress subtaskProgress) *subtaskCardState {
@@ -222,11 +226,12 @@ func (s *subtaskCardState) snapshot(now time.Time) subtaskCardSnapshot {
 		progress.Elapsed = end.Sub(start)
 	}
 	return subtaskCardSnapshot{
-		Progress: progress,
-		Activity: s.activity,
-		Output:   s.output,
-		LastSeq:  s.lastSeq,
-		LastAt:   s.lastAt,
+		Progress:        progress,
+		Activity:        s.activity,
+		Output:          s.output,
+		LastSeq:         s.lastSeq,
+		LastAt:          s.lastAt,
+		ProcessInBubble: s.processInBubble(),
 	}
 }
 
@@ -236,6 +241,47 @@ type subtaskCardSnapshot struct {
 	Output   string
 	LastSeq  uint64
 	LastAt   time.Time
+	// ProcessInBubble keeps process details off the card because the native
+	// bubble shows them.
+	ProcessInBubble bool
+}
+
+// processInBubble keeps process details off the card while the native bubble
+// shows them. A card without process details already uses the bubble layout,
+// so a task discovered while pending does not change style once its bubble
+// opens. Details return to the card whenever the bubble is unavailable.
+func (s *subtaskCardState) processInBubble() bool {
+	if !s.bubbleMode {
+		return false
+	}
+	if strings.TrimSpace(s.output) == "" && (s.activity == nil || len(s.activity.Tools) == 0) {
+		return true
+	}
+	return s.bubbleConfirmed
+}
+
+// setBubbleConfirmed records whether the native bubble currently shows the
+// process. It reports a change, which the card must render immediately.
+func (s *subtaskCardState) setBubbleConfirmed(confirmed bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bubbleConfirmed == confirmed {
+		return false
+	}
+	s.bubbleConfirmed = confirmed
+	return true
+}
+
+// bubbleView is the task's activity as the bubble's run. TaskEvents carry no
+// child Turn identity, so the TaskRun stands in for it.
+func (s subtaskCardSnapshot) bubbleView() *agentui.ActivityView {
+	var view agentui.ActivityView
+	if s.Activity != nil {
+		view = *s.Activity
+	}
+	view.TurnID = s.Progress.ID
+	view.Status = subtaskCardStatus(s.Progress.Status)
+	return &view
 }
 
 func (s subtaskCardSnapshot) fingerprint() string {
@@ -283,6 +329,135 @@ func subtaskCardStatus(status string) string {
 	default:
 		return "running"
 	}
+}
+
+// subtaskProcessBubble shows one background task's process in a native bubble,
+// as the parent Turn does in bubble mode. The child session is the bubble's
+// thread and the TaskRun its run, so a persistent agent's later tasks stay
+// separate. The event callback and the flush ticker share it through mu.
+type subtaskProcessBubble struct {
+	mu          sync.Mutex
+	enabled     bool
+	hidden      bool
+	bubble      *turnProcessBubble
+	unavailable bool
+	narration   string
+}
+
+func (p *subtaskProcessBubble) confirmed() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.bubble != nil && p.bubble.confirmed.Load()
+}
+
+// open creates the bubble once the child identity is known. A task can be
+// discovered while still pending, before it has a child session.
+func (p *subtaskProcessBubble) open(ctx context.Context, b *Bridge, chat *LarkChat, snapshot subtaskCardSnapshot) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.enabled || p.bubble != nil || p.unavailable {
+		return
+	}
+	child := strings.TrimSpace(snapshot.Progress.ChildSessionID)
+	if child == "" {
+		return
+	}
+	p.bubble = b.newTurnProcessBubble(chat, child, snapshot.Progress.ID)
+	if p.bubble == nil {
+		p.unavailable = true
+		return
+	}
+	p.bubble.start(ctx)
+}
+
+// consume forwards one TaskEvent. Assistant output becomes the narration that
+// precedes the next tool call, as in the parent Turn's bubble.
+func (p *subtaskProcessBubble) consume(ctx context.Context, event subtaskEvent, snapshot subtaskCardSnapshot) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.enabled || p.unavailable {
+		return
+	}
+	switch event.Kind {
+	case "output":
+		p.narration += string(event.Output)
+		if runes := []rune(p.narration); len(runes) > maxAssistantProgressRunes {
+			p.narration = string(runes[len(runes)-maxAssistantProgressRunes:])
+		}
+	case "tool":
+		p.observeLocked(ctx, snapshot)
+	}
+}
+
+// observe forwards the task's current tool calls. It flushes events still
+// waiting for the next TaskEvent, which can be minutes away during a long
+// tool call.
+func (p *subtaskProcessBubble) observe(ctx context.Context, snapshot subtaskCardSnapshot) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.observeLocked(ctx, snapshot)
+}
+
+func (p *subtaskProcessBubble) observeLocked(ctx context.Context, snapshot subtaskCardSnapshot) {
+	if p.bubble == nil || p.bubble.stopped || snapshot.terminal() {
+		return
+	}
+	// The bubble bounds the narration before a tool call itself, as it does
+	// for the parent Turn.
+	if p.bubble.observe(ctx, snapshot.bubbleView(), "", p.narration, p.hidden) {
+		p.narration = ""
+	}
+}
+
+// flushLoop observes the task once per bubble interval until ctx ends. It also
+// opens the bubble for a task whose child identity arrives outside its events.
+// The card is updated only when the bubble's availability changes: elapsed
+// time is part of the card, so an update per tick would patch it each second.
+func (p *subtaskProcessBubble) flushLoop(
+	ctx context.Context,
+	b *Bridge,
+	chat *LarkChat,
+	state *subtaskCardState,
+	update func(fingerprint string),
+) {
+	if !p.enabled {
+		return
+	}
+	ticker := time.NewTicker(turnBubbleInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			snapshot := state.snapshot(time.Now())
+			p.open(ctx, b, chat, snapshot)
+			p.observe(ctx, snapshot)
+			if state.setBubbleConfirmed(p.confirmed()) {
+				update(state.snapshot(time.Now()).fingerprint())
+			}
+		}
+	}
+}
+
+// finish closes the bubble with the task's terminal status.
+func (p *subtaskProcessBubble) finish(ctx context.Context, snapshot subtaskCardSnapshot) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.bubble == nil || p.bubble.stopped {
+		return
+	}
+	p.bubble.finish(ctx, snapshot.bubbleView(), subtaskCardStatus(snapshot.Progress.Status), p.hidden)
+}
+
+// abandon closes the bubble without a terminal status, when the card stops
+// following a task that has not finished. The card keeps the inline details.
+func (p *subtaskProcessBubble) abandon() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.bubble.abandon()
+	p.bubble = nil
+	p.unavailable = true
 }
 
 type subtaskCardDelivery struct {
@@ -347,7 +522,7 @@ func (d *subtaskCardDelivery) Close() {
 	}
 }
 
-func (b *Bridge) startSubtaskCards(chat *LarkChat, subtasks []subtaskProgress) {
+func (b *Bridge) startSubtaskCards(chat *LarkChat, subtasks []subtaskProgress, thinkingProcess func() string) {
 	if b == nil || b.subtasks == nil || chat == nil {
 		return
 	}
@@ -366,7 +541,7 @@ func (b *Bridge) startSubtaskCards(chat *LarkChat, subtasks []subtaskProgress) {
 		}
 		progress := progress
 		binding := *chat
-		go b.watchSubtaskCard(context.Background(), &binding, progress)
+		go b.watchSubtaskCard(context.Background(), &binding, progress, thinkingProcess())
 	}
 }
 
@@ -383,12 +558,21 @@ func (b *subtaskCardController) claimSubtaskCard(taskID string) bool {
 	return true
 }
 
-func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial subtaskProgress) {
+// watchSubtaskCard follows one background task. In bubble mode the task's
+// process goes to a native bubble, as the parent Turn's process does, and the
+// card keeps only the status line, the task title and the final result.
+func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial subtaskProgress, thinkingProcess string) {
 	eventReader, ok := b.subtasks.(SubtaskEventReader)
 	if !ok {
 		return
 	}
 	state := newSubtaskCardState(initial)
+	// The mode is read once: a Turn's display mode is fixed when it starts.
+	state.bubbleMode = b.currentTurnProcessMode() == config.FeishuTurnProcessBubble
+	process := &subtaskProcessBubble{
+		enabled: state.bubbleMode,
+		hidden:  thinkingProcess == config.FeishuThinkingProcessHidden,
+	}
 	var viewURLMu sync.RWMutex
 	viewURL := b.sessionViewerURL(initial.TargetID, initial.ChildSessionName)
 	currentViewURL := func() string {
@@ -438,6 +622,34 @@ func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial s
 		},
 	)
 	defer delivery.Close()
+
+	// A tool call recorded less than a second after the previous push waits for
+	// a later observation, and TaskEvents can be minutes apart during a long
+	// tool call. The ticker keeps the bubble current between them.
+	flushCtx, stopFlush := context.WithCancel(context.Background())
+	flushDone := make(chan struct{})
+	go func() {
+		defer close(flushDone)
+		process.flushLoop(flushCtx, b, chat, state, func(fingerprint string) {
+			delivery.Update(fingerprint, true)
+		})
+	}()
+	// The card's last render follows the settled bubble, and nothing updates
+	// the card after it.
+	finish := func(snapshot subtaskCardSnapshot) {
+		stopFlush()
+		<-flushDone
+		if snapshot.terminal() {
+			process.finish(context.Background(), snapshot)
+		} else {
+			process.abandon()
+		}
+		state.setBubbleConfirmed(process.confirmed())
+		delivery.Finish(state.snapshot(time.Now()).fingerprint())
+	}
+
+	process.open(ctx, b, chat, state.snapshot(time.Now()))
+	state.setBubbleConfirmed(process.confirmed())
 	initialSnapshot := state.snapshot(time.Now())
 	delivery.Update(initialSnapshot.fingerprint(), true)
 
@@ -473,11 +685,19 @@ func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial s
 						viewURLMu.Unlock()
 					}
 				}
+				// Execution gives a pending task the child identity that the
+				// bubble needs as its thread.
+				process.open(watchCtx, b, chat, state.snapshot(time.Now()))
 			}
 			state.applyEvent(event)
 			snapshot := state.snapshot(time.Now())
-			force := event.Kind == "status" || event.Kind == "permission" || event.Kind == "result"
-			delivery.Update(snapshot.fingerprint(), force)
+			process.consume(watchCtx, event, snapshot)
+			if snapshot.terminal() {
+				process.finish(watchCtx, snapshot)
+			}
+			force := state.setBubbleConfirmed(process.confirmed()) ||
+				event.Kind == "status" || event.Kind == "permission" || event.Kind == "result"
+			delivery.Update(state.snapshot(time.Now()).fingerprint(), force)
 			return nil
 		})
 
@@ -492,7 +712,7 @@ func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial s
 		}
 		snapshot := state.snapshot(time.Now())
 		if snapshot.terminal() || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			delivery.Finish(snapshot.fingerprint())
+			finish(snapshot)
 			return
 		}
 		logEvent := log.Warn().Str("task_id", initial.ID).Uint64("from_seq", fromSeq)
@@ -502,7 +722,7 @@ func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial s
 		logEvent.Msg("bridge: subtask event stream interrupted before terminal state; retrying")
 		select {
 		case <-watchCtx.Done():
-			delivery.Finish(snapshot.fingerprint())
+			finish(snapshot)
 			return
 		case <-time.After(time.Second):
 		}
@@ -579,17 +799,22 @@ func subtaskCardMeta(snapshot subtaskCardSnapshot, viewURL string, now time.Time
 	activity.StartedAt = startedAt
 	activity.FinishedAt = finishedAt
 	activity.LastActivityAt = lastAt
+	// With the process in the native bubble, the card keeps a plain status
+	// line and the task title below it instead of a collapsible panel.
+	bubble := snapshot.ProcessInBubble
 	return toolActivityCardMeta{
-		Status:          subtaskCardStatus(snapshot.Progress.Status),
-		TitlePrefix:     subtaskAgentName(snapshot.Progress) + " · ",
-		Question:        snapshot.Progress.Title,
-		AgentProfile:    snapshot.Progress.AgentProfile,
-		EffectiveModel:  snapshot.Progress.EffectiveModel,
-		AgentType:       snapshot.Progress.AgentType,
-		ViewURL:         viewURL,
-		Activity:        activity,
-		ThinkingProcess: config.FeishuThinkingProcessExpanded,
-		Now:             now,
+		Status:                 subtaskCardStatus(snapshot.Progress.Status),
+		TitlePrefix:            subtaskAgentName(snapshot.Progress) + " · ",
+		Question:               snapshot.Progress.Title,
+		AgentProfile:           snapshot.Progress.AgentProfile,
+		EffectiveModel:         snapshot.Progress.EffectiveModel,
+		AgentType:              snapshot.Progress.AgentType,
+		ViewURL:                viewURL,
+		Activity:               activity,
+		ProcessInBubble:        bubble,
+		SummaryLineWithDetails: bubble,
+		ThinkingProcess:        config.FeishuThinkingProcessExpanded,
+		Now:                    now,
 	}
 }
 
