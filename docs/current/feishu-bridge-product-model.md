@@ -242,6 +242,8 @@ without restarting AMUX.
 - **Original card (default)** keeps the existing inline layout, dividers and
   collapsible panels.
 - **Native bubble** opens a Feishu `message_cot` message when the Turn starts.
+  Every Turn opens one, including a Turn started by a background-completion
+  report; that Turn still posts no waiting card.
   It shows bounded user-visible thinking updates, assistant progress followed
   by a tool call, and individual tool calls as they occur in the same bubble.
   A tool can appear before any thinking update. Hidden thinking keeps only the
@@ -468,6 +470,15 @@ Child cards aggregate only their own redacted structured tool activity by tool
 ID and show TaskEvent output in a separate process panel. They may include the
 child session's own read-only viewer link. CardKit creation failure falls back
 to one legacy interactive card that subsequent updates patch in place.
+
+In native bubble mode a child card's process moves to a bubble of its own. The
+child session is the bubble's thread and the TaskRun its run, so later tasks of
+a persistent agent stay separate. The bubble opens when the task starts running
+and shows the child's tool calls and the output preceding them, following the
+parent's hidden-thinking preference. The card then keeps a plain status line,
+the task title and the final result, without the process panel, tool records or
+viewer link. When Feishu rejects the bubble, or the card stops following a task
+before it finishes, the process returns to the card.
 
 Child usage comes only from that TaskRun's structured `usage` events and final
 `TaskResult.usage_json`. Sequence-based deduplication preserves the latest usage

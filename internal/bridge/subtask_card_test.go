@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amuxos/amux/internal/config"
 	pb "github.com/amuxos/amux/internal/transport/pbgen"
 )
 
@@ -241,7 +242,7 @@ func TestWatchSubtaskCardCreatesUpdatesAndFinishesOneCard(t *testing.T) {
 	initial.ChildSessionID = ""
 	initial.ChildSessionName = ""
 	initial.EffectiveModel = ""
-	bridge.watchSubtaskCard(context.Background(), &LarkChat{RootMsgID: "root-1"}, initial)
+	bridge.watchSubtaskCard(context.Background(), &LarkChat{RootMsgID: "root-1"}, initial, config.FeishuThinkingProcessExpanded)
 
 	mu.Lock()
 	defer mu.Unlock()

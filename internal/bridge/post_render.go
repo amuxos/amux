@@ -428,9 +428,14 @@ type toolActivityCardMeta struct {
 	ViewURL         string
 	ProcessURL      string
 	ProcessInBubble bool
-	Activity        *agentui.ActivityView
-	Subtasks        []subtaskProgress
-	ThinkingProcess string
+	// SummaryLineWithDetails renders the execution summary as a plain status
+	// line and places the remaining details below it as plain blocks. It is
+	// for a card whose process details live in the native bubble but that
+	// still carries non-process content, such as a child task title.
+	SummaryLineWithDetails bool
+	Activity               *agentui.ActivityView
+	Subtasks               []subtaskProgress
+	ThinkingProcess        string
 	// QueuedInputs is the number of inputs waiting behind this running turn
 	// (steer_foreground experiment); shown as one line while not terminal.
 	QueuedInputs int
@@ -755,9 +760,9 @@ func renderTurnActivityElement(meta toolActivityCardMeta) cardElement {
 	details := renderTurnActivityDetails(meta)
 	var summary cardElement
 	switch {
-	case len(details) > 0:
+	case len(details) > 0 && !meta.SummaryLineWithDetails:
 		summary = renderExecutionSummaryPanel(meta, details)
-	case meta.externalProcess():
+	case meta.externalProcess() || meta.SummaryLineWithDetails:
 		summary = renderExecutionSummaryLine(meta)
 	case meta.SubtaskReport && strings.TrimSpace(meta.Question) == "":
 		// A background-completion report has no user question and nothing
@@ -768,6 +773,9 @@ func renderTurnActivityElement(meta toolActivityCardMeta) cardElement {
 		summary = renderExecutionSummaryPanel(meta, []cardElement{managementContentElement(sessionMessage("details.empty"), cardElement{Tag: "markdown"})})
 	}
 	children := []cardElement{summary}
+	if meta.SummaryLineWithDetails {
+		children = append(children, details...)
+	}
 	if line, ok := renderPlaceholderStatus(meta); ok {
 		children = append(children, line)
 	}
