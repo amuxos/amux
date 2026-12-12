@@ -73,7 +73,18 @@ func (s *taskServer) GetSubtask(_ context.Context, req *pb.GetSubtaskRequest) (*
 	return &pb.GetSubtaskResponse{TaskJson: mustJSON(run)}, nil
 }
 
-func (s *taskServer) ListSubtasks(_ context.Context, _ *pb.ListSubtasksRequest) (*pb.ListSubtasksResponse, error) {
+func (s *taskServer) ListSubtasks(ctx context.Context, req *pb.ListSubtasksRequest) (*pb.ListSubtasksResponse, error) {
+	if since := req.GetStatisticsSinceUnix(); since > 0 {
+		rows, err := s.runner.StatisticsSince(ctx, time.Unix(since, 0))
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "%v", err)
+		}
+		out := &pb.ListSubtasksResponse{TasksJson: make([][]byte, 0, len(rows))}
+		for _, row := range rows {
+			out.TasksJson = append(out.TasksJson, mustJSON(row))
+		}
+		return out, nil
+	}
 	runs, err := s.runner.List()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "%v", err)

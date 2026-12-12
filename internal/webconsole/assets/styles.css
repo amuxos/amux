@@ -757,3 +757,32 @@ textarea { resize: vertical; width: 100%; min-height: 110px; line-height: 1.6; }
 .modal-foot { position: sticky; bottom: 0; margin: 16px -20px -20px; padding: 12px 20px 16px; background: var(--surface); border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .modal-foot .form-actions { border-top: 0; padding-top: 6px; margin-top: 0; }
 @media (max-width: 720px) { .modal-foot { margin: 16px -14px -14px; padding: 10px 14px 14px; } }
+
+/* Task statistics */
+.statistics-scope, .trend-legend, .trend-axis, .statistics-percentiles { display: flex; align-items: center; gap: 16px; }
+.statistics-scope { justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; font-size: 12px; }
+.statistics-scope .tabs { margin: 0; }
+.task-statistics .stat:hover { border-color: var(--line); }
+.task-statistics .stat:not(.metric-0):hover { background: var(--surface); }
+.statistics-percentiles { gap: 18px; flex-wrap: wrap; margin: 8px 0 4px; }
+.statistics-percentiles strong { font-size: clamp(19px, 2vw, 28px); margin: 0; letter-spacing: -.5px; }
+.statistics-percentiles small { color: var(--muted); }
+.trend-legend { margin-bottom: 12px; justify-content: flex-end; color: var(--muted); font-size: 12px; }
+.trend-legend span::before { content: ''; display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--blue); }
+.trend-legend .legend-failed::before { border-top: 3px dashed var(--bad); }
+.trend-plot { display: flex; gap: 8px; height: 168px; }
+.trend-scale { display: flex; flex-direction: column; justify-content: space-between; min-width: 2em; text-align: end; }
+.trend-axis, .trend-scale, .trend-readout { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.trend-plot svg { width: 0; flex: 1; height: 100%; }
+.trend-grid, .trend-cursor, .trend-line { vector-effect: non-scaling-stroke; fill: none; }
+.trend-grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.trend-cursor { stroke: var(--subtle); stroke-dasharray: 2 4; }
+.trend-fill { fill: var(--blue); opacity: .1; }
+.trend-line { stroke-width: 2.5; stroke-linejoin: round; }
+.trend-total { stroke: var(--blue); }
+.trend-failed { stroke: var(--bad); stroke-dasharray: 5 3; }
+.trend-axis { justify-content: space-between; margin: 4px 0 12px 2.6em; }
+.trend-readout { margin: 0 0 12px; }
+.trend-details { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px; }
+.trend-details summary { color: var(--blue); }
+.trend-details table { min-width: 0; width: 100%; margin-top: 10px; }

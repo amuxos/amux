@@ -1454,3 +1454,38 @@ test('workspace renders bilingual native fields and invokes the displayed contro
   await card.querySelector('button').click();
   assert.equal(JSON.stringify(sent), JSON.stringify([['3', { name: 'QA' }, '']]));
 });
+
+test('task statistics scopes outcomes, discloses coverage, and preserves range navigation', async () => {
+  const env = environment();
+  const snapshot = { reporting_runtimes: 1, connected_runtimes: 2, report: {
+    start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z', total: 4, succeeded: 1, failed: 1,
+    timed_out: 1, cancelled: 1, unfinished: 1, p50_ms: 0, p95_ms: 1500, duration_samples: 2,
+    buckets: [{ start: '2026-01-01T00:00:00Z', total: 4, failed: 1 }],
+    recent_failures: [{ id: 'run/a', status: 'timed_out', requested_at: '2026-01-01T02:00:00Z' }]
+  } };
+  const page = () => env.document.getElementById('page');
+  mount(env, 'statistics', snapshot);
+  assert.match(page().textContent, /50%/);
+  assert.match(page().textContent, /1\/2 connected/);
+  assert.equal(page().querySelector('a').getAttribute('href'), '#task?task_id=run%2Fa');
+  await findButton(env, 'Last 7 days').click();
+  assert.equal(env.window.location.hash, '#statistics?range=7d');
+  env.app.state.language = 'zh-CN';
+  mount(env, 'statistics', snapshot, { range: '7d' });
+  assert.match(page().textContent, /成功 1 \/ 成功与失败合计 2/);
+  assert.match(page().querySelector('details').textContent, /查看分时数据/);
+  mount(env, 'statistics', { ...snapshot, reporting_runtimes: 0 });
+  assert.match(page().textContent, /暂无 Runtime 数据/);
+  assert.doesNotMatch(page().textContent, /50%/);
+  for (const lang of ['zh-CN', 'en', 'fr']) {
+    env.app.state.language = lang;
+    mount(env, 'statistics', { ...snapshot, report: { ...snapshot.report, total: 0, failed: 0, succeeded: 0,
+      unfinished: 0, cancelled: 0, timed_out: 0, p50_ms: null, p95_ms: null, duration_samples: 0, recent_failures: [] } });
+    assert.equal(page().querySelectorAll('strong').filter(el => el.textContent === '—').length, 3);
+    assert.match(page().textContent, lang === 'zh-CN' ? /没有可见的任务提交记录/ : /No visible tasks/);
+    env.app.state.routeError = { status: 403, payload: { code: 'permission_denied' } };
+    env.app.render();
+    assert.doesNotMatch(page().textContent, /statisticsNo|50%/);
+    env.app.state.routeError = null;
+  }
+});

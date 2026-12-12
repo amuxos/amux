@@ -142,6 +142,10 @@ func TestConsoleManagementE2E(t *testing.T) {
 			t.Fatalf("GET %s: %d %v", resource, status, result)
 		}
 	}
+	status, stats := call("GET", "/api/console/statistics?range=7d", nil, "")
+	if status != 200 || stats["reporting_runtimes"] != float64(1) || stats["connected_runtimes"] != float64(1) {
+		t.Fatalf("statistics runtime coverage: %d %v", status, stats)
+	}
 	post("sessions", "create", map[string]any{"profile": "builtin/claude", "runtime": "claude", "name": "console-session", "target": "console-e2e", "cwd": e.amuxHome})
 	status, session := call("GET", "/api/console/session?name=console-session&target=console-e2e", nil, "")
 	if status != 200 || session["session"] == nil {

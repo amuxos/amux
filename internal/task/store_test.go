@@ -59,6 +59,15 @@ func TestSQLStoreRoundTrip(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
+	stats, err := s.StatisticsSince(t.Context(), now)
+	if err != nil || len(stats) != 1 || stats[0].ID != run.ID || stats[0].ParentSessionID != run.ParentSessionID ||
+		stats[0].AgentProfile != run.AgentProfile || !stats[0].FinishedAt.Equal(run.FinishedAt) {
+		t.Fatalf("statistics projection: %+v, %v", stats, err)
+	}
+	if later, err := s.StatisticsSince(t.Context(), now.Add(time.Second)); err != nil || len(later) != 0 {
+		t.Fatalf("statistics after submission: %+v, %v", later, err)
+	}
+
 	got, err := s.Get("task-1")
 	if err != nil {
 		t.Fatalf("get: %v", err)

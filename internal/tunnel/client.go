@@ -911,7 +911,14 @@ func (c *Client) handleRequest(ctx context.Context, sendFn func(*pb.TunnelMsg) e
 			sendResp(nil, errTaskUnavailable)
 			return
 		}
-		resp, err := c.taskSrv.ListSubtasks(reqCtx, &pb.ListSubtasksRequest{})
+		var r pb.ListSubtasksRequest
+		if len(req.Payload) > 0 {
+			if err := unmarshalTunnelPayload(req.Payload, &r); err != nil {
+				sendResp(nil, err.Error())
+				return
+			}
+		}
+		resp, err := c.taskSrv.ListSubtasks(reqCtx, &r)
 		if err != nil {
 			sendResp(nil, err.Error())
 			return

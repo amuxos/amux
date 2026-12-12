@@ -1332,9 +1332,16 @@ message GetSubtaskRequest {
 message GetSubtaskResponse {
   bytes task_json = 1;
 }
-message ListSubtasksRequest {}
+message ListSubtasksRequest {
+  // Positive values request only statistics fields and authorization provenance
+  // for retained runs requested at or after this Unix second.
+  int64 statistics_since_unix = 1;
+}
 message ListSubtasksResponse {
   repeated bytes tasks_json = 1;
+  // Present on statistics reads from Hubs that report fan-out coverage.
+  optional int32 reporting_runtimes = 2;
+  int32 connected_runtimes = 3;
 }
 message PruneSubtasksRequest {
   bool dry_run = 1;
