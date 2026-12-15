@@ -5,13 +5,46 @@ import (
 	"encoding/json"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/amuxos/amux/internal/task"
 	pb "github.com/amuxos/amux/internal/transport/pbgen"
 )
 
+type taskUsage struct {
+	Input        int64 `json:"input_tokens"`
+	Output       int64 `json:"output_tokens"`
+	Total        int64 `json:"total_tokens"`
+	Calls        int64 `json:"calls"`
+	TokenSamples int   `json:"token_samples"`
+	CallSamples  int   `json:"call_samples"`
+}
+
+func (u *taskUsage) add(m *task.RunMetering) {
+	if m == nil {
+		return
+	}
+	if t := m.Tokens; t != nil && t.Valid() {
+		u.Input += t.Input
+		u.Output += t.Output
+		u.Total += t.Input + t.Output
+		u.TokenSamples++
+	}
+	if m.Calls > 0 && m.Calls <= 1<<53-1 {
+		u.Calls += m.Calls
+		u.CallSamples++
+	}
+}
+
+type taskModelStatistics struct {
+	Model string    `json:"model"`
+	Tasks int       `json:"tasks"`
+	Usage taskUsage `json:"usage"`
+}
+
 type taskStatisticsBucket struct {
+	Usage  taskUsage `json:"usage"`
 	Start  time.Time `json:"start"`
 	Total  int       `json:"total"`
 	Failed int       `json:"failed"`
@@ -25,6 +58,9 @@ type taskFailureLink struct {
 }
 
 type taskStatistics struct {
+	Usage           taskUsage              `json:"usage"`
+	Models          []*taskModelStatistics `json:"models"`
+	ModelSamples    int                    `json:"model_samples"`
 	Start           time.Time              `json:"start"`
 	End             time.Time              `json:"end"`
 	Total           int                    `json:"total"`
@@ -76,6 +112,7 @@ func summarizeTaskStatistics(rows [][]byte, start, end time.Time, step time.Dura
 		report.Buckets = append(report.Buckets, taskStatisticsBucket{Start: at})
 	}
 	var durations []int64
+	models := make(map[string]*taskModelStatistics)
 	for _, raw := range rows {
 		var run task.RunStatistic
 		if err := json.Unmarshal(raw, &run); err != nil || run.ID == "" {
@@ -89,6 +126,23 @@ func summarizeTaskStatistics(rows [][]byte, start, end time.Time, step time.Dura
 		bucket := &report.Buckets[run.RequestedAt.Sub(start)/step]
 		bucket.Total++
 		report.Total++
+		model := ""
+		if run.Metering != nil {
+			model = strings.TrimSpace(run.Metering.Model)
+		}
+		if model != "" {
+			report.ModelSamples++
+		}
+		group := models[model]
+		if group == nil {
+			group = &taskModelStatistics{Model: model}
+			models[model] = group
+			report.Models = append(report.Models, group)
+		}
+		group.Tasks++
+		group.Usage.add(run.Metering)
+		bucket.Usage.add(run.Metering)
+		report.Usage.add(run.Metering)
 		switch run.Status {
 		case task.StatusSucceeded:
 			report.Succeeded++
@@ -112,6 +166,19 @@ func summarizeTaskStatistics(rows [][]byte, start, end time.Time, step time.Dura
 			durations = append(durations, run.FinishedAt.Sub(run.StartedAt).Milliseconds())
 		}
 	}
+	sort.Slice(report.Models, func(i, j int) bool {
+		a, b := report.Models[i], report.Models[j]
+		if a.Usage.Total != b.Usage.Total {
+			return a.Usage.Total > b.Usage.Total
+		}
+		if a.Usage.Calls != b.Usage.Calls {
+			return a.Usage.Calls > b.Usage.Calls
+		}
+		if a.Tasks != b.Tasks {
+			return a.Tasks > b.Tasks
+		}
+		return a.Model < b.Model
+	})
 	sort.Slice(report.Failures, func(i, j int) bool {
 		if report.Failures[i].RequestedAt.Equal(report.Failures[j].RequestedAt) {
 			return report.Failures[i].ID < report.Failures[j].ID

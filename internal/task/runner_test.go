@@ -140,7 +140,7 @@ func (c *fakeChild) SubmitTracked(source, text string) (TurnSubmission, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return TurnSubmission{TurnID: c.currentTurnID}, nil
+	return TurnSubmission{TurnID: c.currentTurnID, EffectiveModel: c.effectiveModel}, nil
 }
 
 func (c *fakeChild) RespondPermission(permID, optID string) error {

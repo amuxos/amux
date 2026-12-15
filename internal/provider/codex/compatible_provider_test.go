@@ -2140,3 +2140,36 @@ func TestProcToolTurnSpeedExcludesToolTime(t *testing.T) {
 		t.Fatalf("usage[tokens_per_sec] = %d, want >= 25 (tool time excluded); usage=%v", tps, usage)
 	}
 }
+
+func TestMissingInvocationCounterStaysUnknown(t *testing.T) {
+	script := strings.Replace(fakeCodexTokenUsageScript, `        print(json.dumps({"jsonrpc":"2.0","method":"thread/tokenUsage/updated"`, `        usage["last"].pop("outputTokens")
+        usage["total"].pop("inputTokens")
+        usage["last"]["inputTokens"] = 0
+        print(json.dumps({"jsonrpc":"2.0","method":"thread/tokenUsage/updated"`, 1)
+	proc, _, err := startTestProc(t, StartOptions{Cwd: t.TempDir(), Executable: writeFakeCodex(t, script)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Close()
+	events := make(chan testEmission, 16)
+	proc.SetEventSink(captureEventSink(events))
+	if _, err := proc.Write([]byte("hello\r")); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitForEmissionKind(t, events, string(agentstream.KindUsageObserved), 3*time.Second)
+	if ev == nil || ev.Body == nil {
+		t.Fatal("missing usage")
+	}
+	var usage map[string]int64
+	if err := json.Unmarshal(ev.Body.Usage, &usage); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := usage["input_tokens"]; !ok || v != 0 {
+		t.Fatalf("measured zero lost: %v", usage)
+	}
+	for _, key := range []string{"output_tokens", "cumulative_input_tokens"} {
+		if _, ok := usage[key]; ok {
+			t.Fatalf("missing %s fabricated: %v", key, usage)
+		}
+	}
+}

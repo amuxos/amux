@@ -81,6 +81,14 @@ Canonical `UsageObserved` 和 `ResultObserved.Usage` 也会投影为持久化 Ta
 复用 thread 的 Persistent Instance 可能包含较早 TaskRun 的消耗。
 它们不是当前 TaskRun 的独占用量，parent 与 child 用量也不相加。
 
+TaskResult 另存 child 提交时的生效模型和可归属到该 Turn 的测量值。
+逐调用快照以首条上报的本次输入、输出为起点，后续只取该 Turn 内累计计数的增量。
+重复的累计值（含最终结果）不重复计入。计数回退或口径不明时排除该样本。
+调用次数只计观测到的调用，漏报会降低覆盖率。Claude 按 Turn 上报用量，输入包含一次缓存读取和写入。
+观测到唯一 Claude 模型时优先于启动模型，混用多个模型时归入未知。
+旧记录可使用 Claude 整轮用量或新建临时 child 的线程累计值，不推测模型和调用次数。
+统计时不回查 Session 当前模型。
+
 由 `amux-session:<session_id>` 发起的协调委派通过既有 Task admission 与授权保留
 parent Session，并解析活动 ParentTurnID。其它发起者不推断 parent。
 协调等待在 `tool` 和 `usage` 事件上推进 TaskEvent cursor，不人为生成 status 或文本

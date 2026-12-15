@@ -1852,12 +1852,12 @@ type itemLifecycleNotification struct {
 }
 
 type tokenUsageBreakdown struct {
-	CachedInputTokens        int64 `json:"cachedInputTokens"`
-	CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
-	InputTokens              int64 `json:"inputTokens"`
-	OutputTokens             int64 `json:"outputTokens"`
-	ReasoningOutputTokens    int64 `json:"reasoningOutputTokens"`
-	TotalTokens              int64 `json:"totalTokens"`
+	CachedInputTokens        int64  `json:"cachedInputTokens"`
+	CacheCreationInputTokens int64  `json:"cacheCreationInputTokens"`
+	InputTokens              *int64 `json:"inputTokens"`
+	OutputTokens             *int64 `json:"outputTokens"`
+	ReasoningOutputTokens    int64  `json:"reasoningOutputTokens"`
+	TotalTokens              int64  `json:"totalTokens"`
 }
 
 type threadTokenUsageUpdatedNotification struct {

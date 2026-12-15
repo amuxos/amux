@@ -80,6 +80,13 @@ the sample count. An empty sample has no rate or percentile. Recent failures
 link to Task details. Runtime coverage accompanies the report; pruned runs
 and disconnected Runtimes are outside its scope.
 
+The same windows show reported input, output and total tokens, observed model
+calls and their trends. The model table sorts by reported tokens and shows the
+share of all measured tokens, including the unknown-model group. Task counts,
+call samples and token samples have separate coverage. A missing measurement
+shows a dash, including shares when total usage is zero. Task details show the
+same execution snapshot. Ordinary Session turns are outside this report.
+
 The overview links each Session metric to the matching list, including live
 Sessions, confirmed work, requests for attention and sleeping Sessions. Operators
 can return to the full list, clear filters, and search across management sections.

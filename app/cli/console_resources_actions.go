@@ -320,6 +320,9 @@ func consoleTaskView(run *task.TaskRun) map[string]any {
 	view["agent_type"] = run.AgentType
 	view["agent_instance_id"] = run.AgentInstanceID
 	view["mode"] = run.Mode
+	if m := run.Metering(); m != nil {
+		view["metering"] = m
+	}
 	view["requested_at"] = run.RequestedAt
 	view["started_at"] = run.StartedAt
 	view["finished_at"] = run.FinishedAt

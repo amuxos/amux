@@ -107,14 +107,22 @@ func (p *Proc) registerHandlers(out chan<- []byte) {
 			return
 		}
 		p.resetTurnActivity()
-		usage := map[string]int64{"input_tokens": n.TokenUsage.Last.InputTokens, "output_tokens": n.TokenUsage.Last.OutputTokens, "total_tokens": n.TokenUsage.Last.TotalTokens, "cached_input_tokens": n.TokenUsage.Last.CachedInputTokens, "cache_creation_input_tokens": n.TokenUsage.Last.CacheCreationInputTokens, "reasoning_output_tokens": n.TokenUsage.Last.ReasoningOutputTokens}
+		usage := map[string]int64{}
+		add := func(prefix string, counts tokenUsageBreakdown) {
+			if counts.InputTokens != nil {
+				usage[prefix+"input_tokens"] = *counts.InputTokens
+			}
+			if counts.OutputTokens != nil {
+				usage[prefix+"output_tokens"] = *counts.OutputTokens
+			}
+			usage[prefix+"total_tokens"] = counts.TotalTokens
+			usage[prefix+"cached_input_tokens"] = counts.CachedInputTokens
+			usage[prefix+"cache_creation_input_tokens"] = counts.CacheCreationInputTokens
+			usage[prefix+"reasoning_output_tokens"] = counts.ReasoningOutputTokens
+		}
+		add("", n.TokenUsage.Last)
 		if total := n.TokenUsage.Total; total != nil {
-			usage["cumulative_input_tokens"] = total.InputTokens
-			usage["cumulative_output_tokens"] = total.OutputTokens
-			usage["cumulative_total_tokens"] = total.TotalTokens
-			usage["cumulative_cached_input_tokens"] = total.CachedInputTokens
-			usage["cumulative_cache_creation_input_tokens"] = total.CacheCreationInputTokens
-			usage["cumulative_reasoning_output_tokens"] = total.ReasoningOutputTokens
+			add("cumulative_", *total)
 		}
 		if n.TokenUsage.ModelContextWindow != nil {
 			usage["context_window"] = *n.TokenUsage.ModelContextWindow
@@ -122,7 +130,7 @@ func (p *Proc) registerHandlers(out chan<- []byte) {
 		if ttftMs, ok := p.turnTTFTMillis(); ok {
 			usage["ttft_ms"] = ttftMs
 		}
-		if tps, ok := p.outputTokensPerSec(n.TokenUsage.Last.OutputTokens); ok {
+		if tps, ok := p.outputTokensPerSec(usage["output_tokens"]); ok {
 			usage["tokens_per_sec"] = tps
 		}
 		raw, err := json.Marshal(usage)
