@@ -84,10 +84,17 @@ an explicit launch/bind does not replace the group's current continuous conversa
 Retiring a group singleton stops new input to that conversation but lets accepted
 work complete, including output recovery after a Bridge restart.
 
-In shared active topics, ordinary unmentioned human discussion is recorded as
-bounded context; an explicit mention triggers work. Owner-only admission and
-binding-control authorization are independent checks. A visible card or topic
-does not authorize all readers to drive its Session.
+An ordinary group topic starts with the user who created or bound the Session.
+In shared mode that user can continue without a mention until another user
+participates. Count the second user's first message even if it mentions the bot.
+From that message on, every ordinary request needs an explicit mention of this
+bot, including requests from the initiator. Other discussion is bounded context.
+The decision survives restarts and is scoped to the bot, chat and topic. Bot
+output, group size and the number of bots in the group do not count as people.
+Fresh topics and singleton conversations keep their entry rules.
+
+Owner-only admission and binding-control authorization are independent checks.
+A visible card or topic does not authorize all readers to drive its Session.
 
 A Feishu queue receipt can offer the sender an explicit action to move their pending text into the running Turn. The receipt pins the Session, launch and destination Turn. Only the original sender can act, and the Runtime requires the exact queue head and matching execution authorization. Success consumes the pending input. A definite rejection keeps its queue position. An uncertain provider outcome consumes the entry and reports uncertainty to prevent duplicate execution. A completed or replaced destination is never retargeted.
 

@@ -125,6 +125,17 @@ func (b *Bridge) routeToSessionInChatWithMentionOptions(ctx context.Context, cha
 	} else if alive, probeErr := b.boundSessionAlive(ctx, chat); probeErr == nil {
 		boundSessionAlive = alive
 	}
+	soleParticipant := false
+	policy, _ := ctx.Value(groupLaunchPolicyKey{}).(groupLaunchPolicy)
+	if allowed && threadState == inputrouter.ThreadActive && boundSessionAlive &&
+		ws.Mode == WorkspaceModeShared && ws.Kind != WorkspaceKindPrivate && !policy.shared &&
+		!isGroupWatch && !mention.ExternalBot && !mention.BotE2E && chat.ChatID == chatID {
+		soleParticipant, err = b.observeTopicParticipant(ctx, chat, openID)
+		if err != nil {
+			unlock()
+			return err
+		}
+	}
 	advertisedAgentCommand := false
 	if !isGroupWatch && allowed && threadState == inputrouter.ThreadActive && boundSessionAlive {
 		_, advertisedAgentCommand = b.advertisedAgentCommandName(chat.TargetID, chat.SessionName, routedText)
@@ -142,6 +153,7 @@ func (b *Bridge) routeToSessionInChatWithMentionOptions(ctx context.Context, cha
 	}, inputrouter.Snapshot{
 		ThreadState:       threadState,
 		WorkspaceMode:     inputRouterWorkspaceMode(ws.Mode),
+		SoleParticipant:   soleParticipant,
 		CanControlBinding: b.canControlBinding(openID, chat),
 		BoundSessionAlive: boundSessionAlive,
 		CanUseBot:         allowed,
@@ -375,6 +387,33 @@ func (b *Bridge) routeToSessionInChatWithMentionOptions(ctx context.Context, cha
 		return err
 	}
 	return nil
+}
+
+// observeTopicParticipant runs under the topic lock after deduplication. Count
+// the current sender before deciding whether this very message needs a mention.
+func (b *Bridge) observeTopicParticipant(ctx context.Context, chat *LarkChat, openID string) (bool, error) {
+	creator, sender := strings.TrimSpace(chat.OpenId), strings.TrimSpace(openID)
+	if creator == "" || sender == "" {
+		return false, nil
+	}
+	if sender != creator {
+		return false, b.db.markOtherTopicParticipant(ctx, chat.BridgeId, chat.ChatID, chat.RootMsgID, sender)
+	}
+	multi, err := b.db.topicParticipation(ctx, chat)
+	if err != nil {
+		return false, err
+	}
+	if multi.Valid {
+		return !multi.Bool, nil
+	}
+	if b.threadContext == nil {
+		return false, nil
+	}
+	found, err := b.threadContext.HasOtherParticipant(ctx, chat.BridgeId, chat.ChatID, chat.RootMsgID, creator)
+	if err != nil {
+		return false, err
+	}
+	return !found, b.db.initializeTopicParticipation(ctx, chat, found)
 }
 
 func (b *Bridge) routeFreshTopicInput(ctx context.Context, chatID, rootMsgID, msgID, openID, text string, mention botMentionInfo, ws *FeishuWorkspace, opts routeInputOptions) error {

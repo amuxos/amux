@@ -130,6 +130,12 @@ func TestActiveThreadDecisions(t *testing.T) {
 			want: Outcome{Kind: OutcomeRecordHumanContext, Text: "let us discuss the design", Reason: ReasonActiveSharedContext},
 		},
 		{
+			name: "sole participant in a shared topic can continue without a mention",
+			in:   Input{Text: "continue"},
+			snap: Snapshot{ThreadState: ThreadActive, WorkspaceMode: WorkspaceShared, BoundSessionAlive: true, CanUseBot: true, SoleParticipant: true},
+			want: Outcome{Kind: OutcomeSubmit, Text: "continue", Reason: ReasonActiveSubmit},
+		},
+		{
 			name: "shared mentioned input is submitted",
 			in:   Input{Text: "please review", Mention: Mention{AtBot: true}},
 			snap: Snapshot{ThreadState: ThreadActive, WorkspaceMode: WorkspaceShared, BoundSessionAlive: true, CanUseBot: true},

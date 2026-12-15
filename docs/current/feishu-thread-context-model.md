@@ -228,7 +228,7 @@ Meanings:
 ```text
 topic_root: topic root message, with no sender-type restriction; retains actual actor_type.
 human_message: ordinary shared-mode discussion without an @Agent mention.
-user_request: the current request submitted to the Agent after an @Agent mention.
+user_request: a request submitted by mention or as a sole initiator follow-up.
 agent_output: final aggregated output for each turn, not just the latest output.
 command: reserved by the schema; the router does not yet write slash-command events.
 ```
@@ -291,7 +291,8 @@ Current collection points:
 ```text
 handleMessage:
   ordinary non-command workspace topic-root text -> topic_root
-  ordinary shared-mode text without @Agent -> human_message
+  sole initiator follow-up in an active shared topic -> user_request
+  unmentioned discussion from the second participant onward -> human_message
 
 routeToSession:
   first @Agent in a fresh topic -> ensure cached root content; fetch by root_msg_id if missing, without sender-type restriction
@@ -327,7 +328,8 @@ Workspace mode rules:
 ```text
 shared:
   Record ordinary topic-root text as topic_root, retaining actual sender type.
-  Record ordinary discussion without @Agent as human_message.
+  Record a sole initiator’s ordinary follow-up as user_request, even without @Agent.
+  In multi-user topics record ordinary discussion without @Agent as human_message.
   Record ordinary @Agent text as user_request and trigger the selector.
 
 owner_only:
@@ -593,7 +595,7 @@ After multiple Planner turns, Coder receives all output portions not trimmed by 
 In owner_only mode, an owner @Coder trigger receives Planner output in the same thread.
 These cases still work after a Hub restart.
 Agents with identical or different Session names do not mix context.
-Ordinary discussion without @Agent is recorded without triggering an Agent.
+In multi-user topics, ordinary discussion without @Agent is recorded without triggering an Agent.
 ```
 
 Regression tests:

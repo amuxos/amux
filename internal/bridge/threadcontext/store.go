@@ -226,10 +226,24 @@ func (s *Store) migrate() error {
 			diagnostics_json TEXT NOT NULL DEFAULT '[]',
 			created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 		);
+		CREATE INDEX IF NOT EXISTS idx_thread_context_events_topic ON thread_context_events(bridge_id, chat_id, root_msg_id);
 		CREATE INDEX IF NOT EXISTS idx_thread_context_items_root ON thread_context_items(root_msg_id, bridge_id, item_type, id);
 		CREATE INDEX IF NOT EXISTS idx_thread_context_decisions_root ON thread_context_decisions(root_msg_id, bridge_id, id);
 	`)
 	return err
+}
+
+// HasOtherParticipant recovers old bindings from retained human discussion and
+// requests, independent of the prompt history setting and selection limit.
+func (s *Store) HasOtherParticipant(ctx context.Context, bridgeID, chatID, rootID, creator string) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM thread_context_events
+			WHERE bridge_id=? AND chat_id=? AND root_msg_id=?
+			  AND actor_type='human' AND actor_id<>'' AND actor_id<>?
+			  AND event_type IN (?, ?))`,
+		bridgeID, chatID, rootID, creator, EventTypeHumanMessage, EventTypeUserRequest).Scan(&found)
+	return found, err
 }
 
 func (s *Store) RecordEvent(ctx context.Context, ev ThreadEvent) error {

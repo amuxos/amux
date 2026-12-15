@@ -574,8 +574,8 @@ func (b *bridgeDB) UpsertChat(c LarkChat) error {
 		return err
 	}
 	_, err = tx.Exec(`
-		INSERT INTO lark_chats (bridge_id, chat_id, root_msg_id, thread_id, open_id, target_id, target_name, session_name, agent_profile, agent_type, effective_model, display_title, status, last_activity_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', strftime('%s','now'))
+		INSERT INTO lark_chats (bridge_id, chat_id, root_msg_id, thread_id, open_id, target_id, target_name, session_name, agent_profile, agent_type, effective_model, display_title, status, last_activity_at, multi_user_topic)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', strftime('%s','now'), 0)
 		ON CONFLICT(bridge_id, root_msg_id) DO UPDATE SET
 			chat_id=excluded.chat_id,
 			thread_id=excluded.thread_id,
@@ -586,6 +586,7 @@ func (b *bridgeDB) UpsertChat(c LarkChat) error {
 			agent_profile=excluded.agent_profile,
 			agent_type=excluded.agent_type,
 			effective_model=excluded.effective_model,
+			multi_user_topic=CASE WHEN lark_chats.open_id<>excluded.open_id THEN 1 ELSE lark_chats.multi_user_topic END,
 			topic_root_prompt_delivered=CASE
 				WHEN lark_chats.target_id=excluded.target_id AND lark_chats.session_name=excluded.session_name
 				THEN lark_chats.topic_root_prompt_delivered

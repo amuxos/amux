@@ -12,6 +12,30 @@ type PendingBotHandoff struct {
 	MessageID string
 }
 
+func (b *bridgeDB) topicParticipation(ctx context.Context, chat *LarkChat) (sql.NullBool, error) {
+	var multi sql.NullBool
+	err := b.db.QueryRowContext(ctx, `
+		SELECT multi_user_topic FROM lark_chats
+		WHERE bridge_id=? AND chat_id=? AND root_msg_id=?`, chat.BridgeId, chat.ChatID, chat.RootMsgID).Scan(&multi)
+	return multi, err
+}
+
+func (b *bridgeDB) initializeTopicParticipation(ctx context.Context, chat *LarkChat, multi bool) error {
+	_, err := b.db.ExecContext(ctx, `
+		UPDATE lark_chats SET multi_user_topic=?
+		WHERE bridge_id=? AND chat_id=? AND root_msg_id=? AND multi_user_topic IS NULL`,
+		multi, chat.BridgeId, chat.ChatID, chat.RootMsgID)
+	return err
+}
+
+func (b *bridgeDB) markOtherTopicParticipant(ctx context.Context, bridgeID, chatID, rootID, sender string) error {
+	_, err := b.db.ExecContext(ctx, `
+		UPDATE lark_chats SET multi_user_topic=1
+		WHERE bridge_id=? AND chat_id=? AND root_msg_id=? AND status='active'
+		  AND open_id<>? AND multi_user_topic IS NOT 1`, bridgeID, chatID, rootID, sender)
+	return err
+}
+
 func (b *bridgeDB) TopicRootPromptDelivered(bridgeID, rootMsgID string) (bool, error) {
 	var delivered bool
 	err := b.db.QueryRow(`
