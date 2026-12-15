@@ -478,7 +478,10 @@ and shows the child's tool calls and the output preceding them, following the
 parent's hidden-thinking preference. The card then keeps a plain status line,
 the task title and the final result, without the process panel, tool records or
 viewer link. When Feishu rejects the bubble, or the card stops following a task
-before it finishes, the process returns to the card.
+before it finishes, the process returns to the card. Hidden thinking still
+suppresses the child's narration on that card. If the task has already ended
+when discovered, the card keeps its final status while the bubble replays
+the recorded tool activity and any visible narration before closing.
 
 Child usage comes only from that TaskRun's structured `usage` events and final
 `TaskResult.usage_json`. Sequence-based deduplication preserves the latest usage

@@ -399,7 +399,7 @@ func (p *subtaskProcessBubble) observe(ctx context.Context, snapshot subtaskCard
 }
 
 func (p *subtaskProcessBubble) observeLocked(ctx context.Context, snapshot subtaskCardSnapshot) {
-	if p.bubble == nil || p.bubble.stopped || snapshot.terminal() {
+	if p.bubble == nil || p.bubble.stopped {
 		return
 	}
 	// The bubble bounds the narration before a tool call itself, as it does
@@ -666,10 +666,15 @@ func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial s
 			if err := json.Unmarshal(raw, &event); err != nil {
 				return fmt.Errorf("decode subtask event: %w", err)
 			}
-			if event.Seq <= fromSeq {
+			if (event.TaskID != "" && event.TaskID != initial.ID) || event.Seq <= fromSeq {
 				return nil
 			}
 			fromSeq = event.Seq
+			// Drop hidden narration before either presentation buffers it.
+			// A rejected or abandoned bubble can fall back to the card at any time.
+			if process.enabled && process.hidden && event.Kind == "output" {
+				event.Output = nil
+			}
 			// The card can be discovered while the TaskRun is still pending,
 			// before it has a child identity. Resolve that identity when execution
 			// starts so the live title and viewer link can follow child metadata.
@@ -692,7 +697,10 @@ func (b *Bridge) watchSubtaskCard(ctx context.Context, chat *LarkChat, initial s
 			state.applyEvent(event)
 			snapshot := state.snapshot(time.Now())
 			process.consume(watchCtx, event, snapshot)
-			if snapshot.terminal() {
+			// Task metadata can already be terminal when replay starts. Keep
+			// the card terminal, but let the bubble consume the log up to its
+			// terminal event. The final flush also covers a missing last event.
+			if isTerminalActivityItemStatus(event.Status) {
 				process.finish(watchCtx, snapshot)
 			}
 			force := state.setBubbleConfirmed(process.confirmed()) ||

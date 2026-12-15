@@ -247,6 +247,102 @@ func TestSubtaskCardShowsProcessInNativeBubble(t *testing.T) {
 	}
 }
 
+func TestSubtaskCardBubbleReplaysCompletedTask(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		completedAtDiscovery bool
+	}{
+		{"already completed", true},
+		{"completed during discovery", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newSubtaskBubbleHarness(t)
+			reader, initial := subtaskBubbleReader(t, false, subtaskBubbleToolEvents(time.Now().UTC())...)
+			// Even the metadata refresh on the replayed running event can
+			// already return the final snapshot.
+			reader.currentJSON = reader.finalJSON
+			b := h.bridge(t, reader)
+			if tc.completedAtDiscovery {
+				var ok bool
+				initial, ok = b.readSubtaskProgress(context.Background(), initial.ID, time.Now())
+				if !ok || initial.Status != "succeeded" {
+					t.Fatal("expected a completed task at discovery")
+				}
+			}
+			b.watchSubtaskCard(context.Background(), &LarkChat{ChatID: "oc-topic", RootMsgID: "om_topic"}, initial, config.FeishuThinkingProcessExpanded)
+
+			_, events, _, cards := h.snapshot()
+			var sequence []string
+			for _, event := range events {
+				switch event.Type {
+				case "REASONING_MESSAGE_CONTENT", "TOOL_CALL_START", "TOOL_CALL_RESULT", "RUN_FINISHED":
+					sequence = append(sequence, event.Type)
+				}
+			}
+			if strings.Join(sequence, " ") != "REASONING_MESSAGE_CONTENT TOOL_CALL_START TOOL_CALL_RESULT RUN_FINISHED" {
+				t.Fatalf("unexpected replay order: %v", sequence)
+			}
+			if len(cards) == 0 || !strings.Contains(string(cards[len(cards)-1].JSON), "已恢复写入") {
+				t.Fatal("missing final result")
+			}
+			for _, card := range cards {
+				if tc.completedAtDiscovery && !card.Terminal {
+					t.Fatal("completed card regressed to running during replay")
+				}
+				if strings.Contains(string(card.JSON), "读取任务") {
+					t.Fatal("tool call was duplicated on the card")
+				}
+			}
+		})
+	}
+}
+
+func TestSubtaskCardBubbleIgnoresForeignEventsDuringReplay(t *testing.T) {
+	h := newSubtaskBubbleHarness(t)
+	events := subtaskBubbleToolEvents(time.Now().UTC())
+	// A different task cannot supply narration, advance this cursor or end
+	// this bubble. Only the final metadata supplies our own terminal status.
+	events = append([]subtaskEvent{
+		{TaskID: "task-2", Seq: 10, Kind: "output", Output: []byte("other task")},
+		{TaskID: "task-2", Seq: 11, Kind: "status", Status: "failed"},
+	}, events[:4]...)
+	reader, initial := subtaskBubbleReader(t, false, events...)
+	h.bridge(t, reader).watchSubtaskCard(
+		context.Background(), &LarkChat{ChatID: "oc-topic", RootMsgID: "om_topic"}, initial, config.FeishuThinkingProcessExpanded,
+	)
+	_, replay, _, _ := h.snapshot()
+	notes := bubbleEventFields(t, replay, "REASONING_MESSAGE_CONTENT")
+	if len(notes) != 1 || notes[0]["delta"] != "正在检查索引状态" {
+		t.Fatalf("unexpected narration: %v", notes)
+	}
+	if finished := bubbleEventFields(t, replay, "RUN_FINISHED"); len(finished) != 1 || finished[0]["status"] != "done" {
+		t.Fatalf("unexpected terminal event: %v", finished)
+	}
+}
+
+func TestSubtaskCardHiddenThinkingSurvivesBubbleRejection(t *testing.T) {
+	h := newSubtaskBubbleHarness(t)
+	h.reject = true
+	reader, initial := subtaskBubbleReader(t, false, subtaskBubbleToolEvents(time.Now().UTC())...)
+	h.bridge(t, reader).watchSubtaskCard(
+		context.Background(), &LarkChat{ChatID: "oc-topic", RootMsgID: "om_topic"}, initial, config.FeishuThinkingProcessHidden,
+	)
+
+	_, _, _, cards := h.snapshot()
+	if len(cards) == 0 {
+		t.Fatal("no fallback card")
+	}
+	for _, card := range cards {
+		if strings.Contains(string(card.JSON), "正在检查索引状态") {
+			t.Fatal("fallback displayed hidden narration")
+		}
+	}
+	last := string(cards[len(cards)-1].JSON)
+	if !strings.Contains(last, "读取任务") || !strings.Contains(last, "已恢复写入") {
+		t.Fatal("fallback lost the tool or final result")
+	}
+}
+
 func TestSubtaskCardKeepsInlineProcessWhenBubbleUnavailable(t *testing.T) {
 	h := newSubtaskBubbleHarness(t)
 	h.reject = true
