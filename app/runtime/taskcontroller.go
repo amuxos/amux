@@ -351,7 +351,7 @@ func (c *childSession) SubmitTracked(source, text string) (task.TurnSubmission, 
 	if err != nil {
 		return task.TurnSubmission{}, err
 	}
-	return task.TurnSubmission{TurnID: item.TurnID}, nil
+	return task.TurnSubmission{TurnID: item.TurnID, EffectiveModel: c.sess.Snapshot().EffectiveModel}, nil
 }
 func (c *childSession) RespondPermission(permissionID, optionID string) error {
 	return c.sess.RespondPermission(permissionID, optionID)

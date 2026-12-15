@@ -107,6 +107,18 @@ Cumulative fields belong to the child provider thread; a persistent instance tha
 reuses a thread may include consumption from earlier TaskRuns. They are not
 exclusive to the current TaskRun, and parent and child usage is not added together.
 
+TaskResult also records the effective model at child submission and any
+measurements attributable to that Turn. For invocation snapshots the first
+reported call contributes its own input and output. Later calls use only
+increases of the same Turn's cumulative counters. Repeated totals, including
+the final result, contribute nothing. Counter regressions or ambiguous scope
+exclude the sample. Calls count observed invocations, so missing notifications
+can reduce coverage. Claude reports per-Turn usage, with cache reads and writes
+included in input once. A single observed Claude model takes precedence over the
+launch model. Mixed models stay unattributed. Older results can supply Claude
+Turn totals or a fresh ephemeral child's thread totals, without inferring a
+model or call count. Statistics never look up the current Session model.
+
 Coordination delegations initiated by `amux-session:<session_id>` preserve that
 parent session through existing Task admission and authorization, which resolves
 the active ParentTurnID. Other initiators do not infer a parent. Coordination

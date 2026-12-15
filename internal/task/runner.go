@@ -119,7 +119,8 @@ type ChildSession interface {
 // Persistent child sessions may contain earlier or queued turns, so task
 // completion must never be inferred from a session-wide terminal event.
 type TurnSubmission struct {
-	TurnID string
+	TurnID         string
+	EffectiveModel string
 }
 
 // SessionController creates and starts child sessions for the runner. The
@@ -785,7 +786,8 @@ func (r *Runner) execute(at *activeTask, run *TaskRun, spec Spec, actor actorCre
 	}
 	r.setStatus(at, run, StatusRunning)
 
-	outcome, agentText, finalMsg, diags, usage, term := r.consume(at, run, spec, child, sub, submitted.TurnID, prep, red)
+	meter := turnMeter{RunMetering: RunMetering{Model: submitted.EffectiveModel}}
+	outcome, agentText, finalMsg, diags, usage, term := r.consume(at, run, spec, child, sub, submitted.TurnID, prep, red, &meter)
 
 	// State-machine fidelity: collecting only precedes a real terminal outcome;
 	// cancel routes through cancelling; timeout/stream-closed go straight to terminal.
@@ -814,6 +816,7 @@ func (r *Runner) execute(at *activeTask, run *TaskRun, spec Spec, actor actorCre
 		TaskID:       run.ID,
 	}, red)
 
+	res.Metering = meter.finish(red)
 	status, errMsg := judge(term, outcome, res)
 	alignResultStatus(res, status)
 	if errMsg != "" && status != StatusSucceeded {
@@ -981,7 +984,7 @@ const (
 	termStreamClosed                   // child event stream closed without a terminal signal
 )
 
-func (r *Runner) consume(at *activeTask, run *TaskRun, spec Spec, child ChildSession, sub <-chan agentstream.Event, turnID string, prep prepared, red *Redactor) (TerminalOutcome, string, string, []Diagnostic, []byte, termReason) {
+func (r *Runner) consume(at *activeTask, run *TaskRun, spec Spec, child ChildSession, sub <-chan agentstream.Event, turnID string, prep prepared, red *Redactor, meter *turnMeter) (TerminalOutcome, string, string, []Diagnostic, []byte, termReason) {
 	var (
 		buf      bytes.Buffer
 		out      outBuf
@@ -1002,6 +1005,7 @@ func (r *Runner) consume(at *activeTask, run *TaskRun, spec Spec, child ChildSes
 	defer flush()
 	var lastUsage json.RawMessage
 	publishUsage := func(raw []byte) {
+		meter.observe(run.AgentType, raw)
 		projected := projectUsage(raw)
 		if len(projected) == 0 || bytes.Equal(lastUsage, projected) {
 			return

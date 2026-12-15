@@ -461,3 +461,20 @@ test('a hard failure with no steer left ends the turn', async () => {
   await tick();
   assert.deepEqual(doneStates(msgs), ['failed']);
 });
+
+test('observed calls are unique top-level responses scoped to each turn', async () => {
+  const { msgs, sdk, bridge } = await setup();
+  const reply = (id: string, model: string) => ({ type: 'assistant', message: { id, model, content: [] } });
+  const result = { type: 'result', subtype: 'success', result: 'ok', usage: { input_tokens: 12, output_tokens: 7 } };
+  await bridge.startTurn({ text: 'first' });
+  sdk.emit(reply('a', 'one'), reply('a', 'one'), reply('b', 'one'),
+    { ...reply('error', 'two'), error: 'synthetic' }, { ...reply('child', 'two'), parent_tool_use_id: 'tool' }, result);
+  await tick();
+  await bridge.startTurn({ text: 'second' });
+  sdk.emit(reply('c', 'two'), reply('d', 'three'), result);
+  await tick();
+  assert.deepEqual(events(msgs).filter(e => e.type === 'result').map(e => e.result.usage), [
+    { ...result.usage, observed_calls: 2, observed_model: 'one' },
+    { ...result.usage, observed_calls: 2, observed_model: '' },
+  ]);
+});

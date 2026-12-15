@@ -691,17 +691,60 @@
         e('p', { class: 'row-sub' }, run.profile ? [shortRef(run.profile), ' · '] : null, timeCell(run.requested_at))), badge(run.status)));
     return [header, scope, e('div', { class: 'stats task-statistics' }, metrics.map(([key, glyph, value, hint], i) =>
       e('div', { class: 'stat metric-' + i }, e('span', { class: 'metric-label' }, icon(glyph, 16), t(key)), typeof value === 'string' ? e('strong', { text: value }) : value, e('p', { text: hint })))),
-      e('div', { class: 'stack' }, section('statisticsTrend', report.total ? statisticsTrend(report, range) : empty('statisticsNoRuns', false, true),
+      e('div', { class: 'stack' }, report.total && report.usage ? statisticsUsage(report) : null,
+      section('statisticsTrend', report.total ? statisticsTrend(report, range) : empty('statisticsNoRuns', false, true),
         e('span', { class: 'muted small', text: t(range === '24h' ? 'statisticsHourly' : 'statisticsDaily') })),
       section('statisticsRecentFailures', failures.length ? failures : empty('statisticsNoFailures', false, true)))];
   }
 
+  const tokenMetrics = [
+    ['statisticsTokens', 'total_tokens'], ['statisticsInput', 'input_tokens'],
+    ['statisticsOutput', 'output_tokens'], ['statisticsCalls', 'calls']
+  ];
+  function usageValue(usage, key) {
+    return usage?.[key === 'calls' ? 'call_samples' : 'token_samples'] ? usage[key].toLocaleString(language()) : '—';
+  }
+  function statisticsUsage(report) {
+    const { usage, models } = report;
+    const n = v => v.toLocaleString(language());
+    const coverage = e('span', { class: 'muted small', text: t('statisticsUsageCoverage', {
+      total: n(report.total), model: n(report.model_samples), tokens: n(usage.token_samples), calls: n(usage.call_samples)
+    }) });
+    const summary = e('div', { class: 'token-summary' }, tokenMetrics.map(([label, key]) =>
+      e('div', {}, e('span', { text: t(label) }), e('strong', { text: usageValue(usage, key) }))));
+    const share = row => {
+      if (!row.usage.token_samples || !usage.total_tokens) return '—';
+      const fraction = row.usage.total_tokens / usage.total_tokens;
+      return e('div', { class: 'token-share' }, e('progress', { max: 1, value: fraction, 'aria-hidden': true }),
+        fraction.toLocaleString(language(), { style: 'percent', maximumFractionDigits: 1 }));
+    };
+    const columns = [
+      { key: 'model', render: row => e('strong', { text: row.model || t('statisticsUnknownModel') }) },
+      { key: 'statisticsTotal', render: row => n(row.tasks) },
+      ...tokenMetrics.map(([key, metric]) => ({ key, render: row => {
+        const count = metric === 'calls' ? row.usage.call_samples : metric === 'total_tokens' ? row.usage.token_samples : 0;
+        return [usageValue(row.usage, metric), count && count < row.tasks ? e('small', { class: 'cell-sub',
+          text: t('statisticsMeasuredTasks', { count: n(count), total: n(row.tasks) }) }) : null];
+      } })),
+      { key: 'statisticsShare', render: share }
+    ];
+    const measured = usage.token_samples || usage.call_samples;
+    return section('statisticsUsage', [summary,
+      e('p', { class: 'token-note', text: t(measured ? 'statisticsUsageHint' : 'statisticsMissingUsage') }),
+      measured || report.model_samples ? dataTable(columns, models, { pageKey: 'statistics-models' }) : null
+    ], coverage, 'model-usage');
+  }
+
   function statisticsTrend(report, range) {
     const buckets = report.buckets;
-    const chart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    chart.setAttribute('viewBox', '0 0 1000 120');
-    chart.setAttribute('preserveAspectRatio', 'none');
-    chart.setAttribute('aria-hidden', 'true');
+    function plotArea(height) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 1000 ' + height);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('aria-hidden', 'true');
+      return svg;
+    }
+    const chart = plotArea(120);
     function shape(tag, attrs, parent = chart) {
       const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
       for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
@@ -715,29 +758,67 @@
     for (const height of [4, 60, 116]) shape('line', { x1: 0, x2: 1000, y1: height, y2: height, class: 'trend-grid' });
     shape('polygon', { points: x(0) + ',116 ' + points('total') + ' ' + x(buckets.length - 1) + ',116', class: 'trend-fill' });
     for (const key of ['total', 'failed']) shape('polyline', { points: points(key), class: 'trend-line trend-' + key });
+    const tokenMax = Math.max(1, ...buckets.map(b => b.usage?.total_tokens || 0));
+    const showTokens = report.usage?.token_samples > 0;
+    let tokenChart, tokenCursor;
+    if (showTokens) {
+      tokenChart = plotArea(64);
+      const width = 680 / buckets.length;
+      buckets.forEach(({ usage }, i) => {
+        // Unmeasured intervals have a gap. A measured zero has a baseline mark.
+        if (!usage?.token_samples) return;
+        let bottom = 64;
+        for (const key of ['input_tokens', 'output_tokens']) {
+          const height = 62 * usage[key] / tokenMax;
+          bottom -= height;
+          shape('rect', { x: x(i) - width / 2, y: bottom, width, height, class: 'bar-' + key }, tokenChart);
+        }
+        if (!usage.total_tokens) shape('rect', { x: x(i) - width / 2, y: 62, width, height: 2, class: 'bar-zero' }, tokenChart);
+      });
+      tokenCursor = shape('line', { y1: 0, y2: 64, class: 'trend-cursor' }, tokenChart);
+    }
     const cursor = shape('line', { y1: 4, y2: 116, class: 'trend-cursor' });
     const readout = e('p', { class: 'trend-readout' });
     const ends = i => buckets[i + 1]?.start || report.end;
     function interval(i) { return date(buckets[i].start) + ' – ' + date(ends(i)); }
     function describe(i) {
-      return t('statisticsPoint', { interval: interval(i), total: buckets[i].total, failed: buckets[i].failed });
+      const b = buckets[i];
+      const tasks = t('statisticsPoint', { interval: interval(i), total: b.total, failed: b.failed });
+      if (!b.usage) return tasks;
+      return tasks + ' · ' + t('statisticsTokenPoint', { input: usageValue(b.usage, 'input_tokens'),
+        output: usageValue(b.usage, 'output_tokens'), total: usageValue(b.usage, 'total_tokens'), calls: usageValue(b.usage, 'calls') });
     }
     function select(i) {
-      cursor.setAttribute('x1', x(i)); cursor.setAttribute('x2', x(i));
+      for (const line of [cursor, tokenCursor].filter(Boolean)) {
+        line.setAttribute('x1', x(i)); line.setAttribute('x2', x(i));
+      }
       readout.textContent = describe(i);
     }
     buckets.forEach((b, i) => {
-      const target = shape('rect', { x: 1000 * i / buckets.length, y: 0, width: 1000 / buckets.length, height: 120, fill: 'transparent' });
-      for (const event of ['pointerenter', 'click']) target.addEventListener(event, () => select(i));
+      for (const plot of [chart, tokenChart].filter(Boolean)) {
+        const target = shape('rect', { x: 1000 * i / buckets.length, y: 0, width: 1000 / buckets.length, height: '100%', fill: 'transparent' }, plot);
+        for (const event of ['pointerenter', 'click']) target.addEventListener(event, () => select(i));
+      }
     });
     select(buckets.length - 1);
     const labels = new Intl.DateTimeFormat(language(), range === '24h' ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric' });
     const legend = e('div', { class: 'trend-legend' }, ['total', 'failed'].map(key => e('span', { class: 'legend-' + key, text: t(key === 'total' ? 'statisticsTotal' : 'statisticsFailed') })));
+    const columns = [
+      { key: 'statisticsInterval', render: row => interval(row.index) },
+      { key: 'statisticsTotal', render: row => row.total },
+      { key: 'statisticsFailed', render: row => row.failed },
+      ...(report.usage ? tokenMetrics.map(([key, metric]) => ({ key, render: row => usageValue(row.usage, metric) })) : [])
+    ];
     const table = e('details', { class: 'trend-details' }, e('summary', { text: t('statisticsIntervals') }),
-      e('table', {}, e('thead', {}, e('tr', {}, ['statisticsInterval', 'statisticsTotal', 'statisticsFailed'].map(key => e('th', { scope: 'col', text: t(key) })))),
-        e('tbody', {}, buckets.map((b, i) => e('tr', {}, e('td', { text: interval(i) }), e('td', { text: b.total }), e('td', { text: b.failed }))))));
-    return e('div', { class: 'panel-body' }, legend, e('div', { class: 'trend-plot' },
-      e('div', { class: 'trend-scale', 'aria-hidden': true }, e('span', { text: max }), e('span', { text: '0' })), chart),
+      dataTable(columns, buckets.map((b, index) => ({ ...b, index })), { pageKey: 'statistics-trend', pageSize: buckets.length }));
+    function plot(svg, ceiling, extra) {
+      return e('div', { class: 'trend-plot ' + extra },
+        e('div', { class: 'trend-scale', 'aria-hidden': true }, e('span', { text: ceiling.toLocaleString(language(), { notation: 'compact' }) }), e('span', { text: '0' })), svg);
+    }
+    return e('div', { class: 'panel-body' }, legend, plot(chart, max, 'task-trend'),
+      showTokens ? [e('div', { class: 'trend-legend token-legend' }, e('h3', { text: t('statisticsTokenTrend') }),
+        e('span', { class: 'legend-input', text: t('statisticsInput') }), e('span', { class: 'legend-output', text: t('statisticsOutput') })),
+      plot(tokenChart, tokenMax, 'token-trend')] : null,
       e('div', { class: 'trend-axis', 'aria-hidden': true }, [report.start, buckets[Math.floor(buckets.length / 2)].start, report.end].map(at => e('span', { text: labels.format(new Date(at)) }))), readout, table);
   }
 
@@ -1198,6 +1279,7 @@
   function renderTask(snapshot) {
     const item = snapshot.task; if (!item) return [title('tasks'), empty('unavailable')];
     const id = taskID(item); const child = item.session_ref || {}; const terminal = isTerminalTask(item.status);
+    const meter = item.metering;
     const result = item.result && typeof item.result === 'object' ? item.result : null;
     return [literalTitle(taskTitle(item), e('span', { class: 'mono', text: id || '' }), [refreshButton(),
         child.child_session_id ? button('openSession', () => navigate('session', { name: child.child_session_id, target: child.target_id || '' })) : null,
@@ -1214,6 +1296,11 @@
             e('details', {}, e('summary', { text: t('rawRecord') }), code(item))))),
         e('aside', { class: 'stack' }, section('details', e('div', { class: 'panel-body' }, definition([
           ['status', badge(item.status)], ['mode', modeLabel(item.mode)], ['agentType', item.agent_type], ['profile', refText(item.agent_profile || item.agent)],
+          meter ? ['model', meter.model || t('statisticsUnknownModel')] : null,
+          meter ? ['statisticsCalls', meter.calls?.toLocaleString(language())] : null,
+          meter ? ['statisticsInput', meter.tokens?.input.toLocaleString(language())] : null,
+          meter ? ['statisticsOutput', meter.tokens?.output.toLocaleString(language())] : null,
+          meter ? ['statisticsTokens', meter.tokens && (meter.tokens.input + meter.tokens.output).toLocaleString(language())] : null,
           ['permissionPolicy', item.permission_policy], ['target', item.target_name || item.target_id],
           ['requestedAt', timeCell(item.requested_at)], ['startedAt', timeCell(item.started_at)], ['finishedAt', timeCell(item.finished_at)],
           ['duration', durationText(item.started_at, item.finished_at, !terminal)],

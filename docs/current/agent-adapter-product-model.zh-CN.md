@@ -173,6 +173,9 @@ ACP 或 structured Agent 的输出关闭后，broker 停止接收新请求，等
 推导。最新用量也由 `ResultObserved.Usage` 携带。累计消耗与上下文窗口占用分开，
 不跨 Provider thread 或 child Agent 合并。
 
+缺失的本次或累计输入、输出计数保持缺失。Claude sidecar 按 Turn 对顶层助手消息 ID 去重，
+排除合成错误和子 Agent 消息。结果用量可携带观测到的调用数和模型，消息 ID 只在本地用于去重。
+
 Provider Adapter 不解释 Bridge 展示文本。可复用终端 UI 只依赖回调和接口，不依赖
 内部 Session、transport 或飞书包。CLI 与 Bridge 消费者呈现相同的、已被接受的
 canonical event。权限采用结构化请求和关联响应。

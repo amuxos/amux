@@ -66,6 +66,8 @@ interface AmuxTurn {
   lastAssistantError?: string;
   // `usage` is per CLI run, so a steered turn sums the runs it spans.
   usage?: Record<string, unknown>;
+  // Multiple blocks and updates can share one assistant response ID.
+  responses?: Map<string, string>;
   lastResult?: any;
 }
 
@@ -693,6 +695,11 @@ export class ClaudeBridge {
         const turn = this.liveTurn();
         if (isSubagentMessage || !turn || !this.outputOpen()) break;
         if (typeof msg.error === 'string' && msg.error) turn.lastAssistantError = msg.error;
+        const { id, model } = msg.message ?? {};
+        if (!msg.error && typeof id === 'string' && id && model !== '<synthetic>') {
+          turn.responses ??= new Map();
+          turn.responses.set(id, typeof model === 'string' ? model.trim() : '');
+        }
         this.onAssistant(msg.message);
         break;
       }
@@ -751,7 +758,14 @@ export class ClaudeBridge {
 
   private finishTurn(turn: AmuxTurn, msg: any, interrupted: boolean): void {
     const assistantError = turn.lastAssistantError;
-    const usage = turn.usage;
+    let usage = turn.usage;
+    if (turn.responses?.size) {
+      const models = new Set(turn.responses.values());
+      usage = { ...usage, observed_calls: turn.responses.size };
+      // An explicit empty model marks mixed responses as unattributed.
+      if (models.size > 1) usage.observed_model = '';
+      else if (!models.has('')) usage.observed_model = [...models][0];
+    }
     this.endTurn(turn);
     this.refreshStallTimer();
     if (interrupted) {

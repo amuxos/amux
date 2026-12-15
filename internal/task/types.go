@@ -256,6 +256,7 @@ type TaskResult struct {
 	Artifacts      []ArtifactRef `json:"artifacts,omitempty"`
 	Diagnostics    []Diagnostic  `json:"diagnostics,omitempty"`
 	UsageJson      []byte        `json:"usage_json,omitempty"`
+	Metering       *RunMetering  `json:"metering,omitempty"`
 }
 
 // MaxFullTranscriptBytes caps the inline full transcript under

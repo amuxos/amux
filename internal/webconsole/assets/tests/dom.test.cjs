@@ -1489,3 +1489,39 @@ test('task statistics scopes outcomes, discloses coverage, and preserves range n
     env.app.state.routeError = null;
   }
 });
+
+test('model usage distinguishes missing and zero samples, shares, intervals and task details', async () => {
+  const env = environment();
+  const page = () => env.document.getElementById('page');
+  const usage = { input_tokens: 1100, output_tokens: 100, total_tokens: 1200, calls: 4, token_samples: 2, call_samples: 1 };
+  const missing = { input_tokens: 0, output_tokens: 0, total_tokens: 0, calls: 0, token_samples: 0, call_samples: 0 };
+  const zero = { ...missing, token_samples: 1 };
+  const report = {
+    start: '2026-01-01T00:00:00Z', end: '2026-01-01T02:00:00Z', total: 3, succeeded: 2, failed: 1, cancelled: 0,
+    unfinished: 0, timed_out: 0, duration_samples: 0, recent_failures: [], model_samples: 2, usage,
+    models: [{ model: '<example>', tasks: 2, usage }, { model: '', tasks: 1, usage: missing }],
+    buckets: [{ start: '2026-01-01T00:00:00Z', total: 2, failed: 0, usage },
+      { start: '2026-01-01T01:00:00Z', total: 1, failed: 1, usage: missing }]
+  };
+  for (const lang of ['en', 'zh-CN', 'fr']) {
+    env.app.state.language = lang;
+    mount(env, 'statistics', { report });
+    assert.match(page().querySelector('.model-usage').textContent, lang === 'zh-CN' ? /模型未知/ : /Unknown model/);
+    assert.match(page().querySelector('.model-usage').textContent, /2\/3.*1\/3/);
+    assert.equal(page().querySelector('example'), null);
+    assert.match(page().querySelector('.model-usage tbody').textContent, /<example>.*100%/);
+    assert.deepEqual(page().querySelectorAll('.token-summary strong').map(el => el.textContent), ['1,200', '1,100', '100', '4']);
+    assert.match(page().querySelector('.trend-readout').textContent, /—/);
+    await page().querySelector('.token-trend rect[fill=transparent]').fire('pointerenter');
+    assert.match(page().querySelector('.trend-readout').textContent, /1,100.*100.*1,200.*4/);
+    assert.equal(page().querySelectorAll('.trend-details tbody td').length, 14);
+    mount(env, 'statistics', { report: { ...report, usage: zero, models: [{ model: 'z', tasks: 3, usage: zero }] } });
+    assert.deepEqual(page().querySelectorAll('.token-summary strong').map(el => el.textContent), ['0', '0', '0', '—']);
+    assert.equal(page().querySelector('.model-usage progress'), null);
+    mount(env, 'statistics', { report: { ...report, usage: missing, model_samples: 0 } });
+    assert.equal(page().querySelector('.token-trend'), null);
+    assert.match(page().querySelector('.token-note').textContent, lang === 'zh-CN' ? /没有可归属/ : /No attributable/);
+    mount(env, 'task', { task: { task_id: 't', status: 'succeeded', metering: { model: 'example', calls: 4, tokens: { input: 1100, output: 100 } } } });
+    assert.match(page().querySelector('aside .definitions').textContent, /example.*4.*1,100.*100.*1,200/);
+  }
+});

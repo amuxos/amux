@@ -233,6 +233,11 @@ neither added together nor inferred from `last`. The latest usage is also carrie
 by `ResultObserved.Usage`. Cumulative consumption is separate from context-window
 occupancy and is never combined across provider threads or child agents.
 
+Missing invocation or cumulative input/output counters remain absent. The
+Claude sidecar counts distinct top-level assistant message IDs per Turn,
+excluding synthetic errors and subagent messages. The result usage carries
+the observed call count and model when available. Message IDs stay local.
+
 Provider adapters must not interpret bridge presentation text. The reusable
 terminal UI depends on callbacks and interfaces, never on internal session,
 transport or Feishu packages. CLI and bridge consumers present the same accepted
