@@ -41,6 +41,7 @@ const (
 type Snapshot struct {
 	ThreadState       ThreadState
 	WorkspaceMode     WorkspaceMode
+	SoleParticipant   bool
 	CanControlBinding bool
 	BoundSessionAlive bool
 	CanUseBot         bool
@@ -157,7 +158,7 @@ func decideActiveThread(in Input, snapshot Snapshot) Outcome {
 		}
 		return Outcome{Kind: OutcomeCommand, Command: cmd, Text: text, Reason: ReasonActiveCommand}
 	}
-	if snapshot.WorkspaceMode == WorkspaceShared && !in.Mention.AtBot {
+	if snapshot.WorkspaceMode == WorkspaceShared && !in.Mention.AtBot && !snapshot.SoleParticipant {
 		return Outcome{Kind: OutcomeRecordHumanContext, Text: text, Reason: ReasonActiveSharedContext}
 	}
 	return Outcome{Kind: OutcomeSubmit, Text: text, Reason: ReasonActiveSubmit}

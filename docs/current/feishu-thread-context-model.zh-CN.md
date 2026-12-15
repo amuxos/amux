@@ -212,7 +212,7 @@ command
 ```text
 topic_root：话题根消息，发送者类型不限并保留实际 actor_type。
 human_message：shared mode 下未 @智能体的普通讨论。
-user_request：@智能体后提交给 agent 的本轮用户请求。
+user_request：显式 @智能体或仅发起人参与时直接续聊所提交的本轮用户请求。
 agent_output：每轮 agent 最终聚合输出，不只保留最新一条。
 command：schema 保留的事件类型；当前 router 尚未写入 slash 命令事件。
 ```
@@ -271,7 +271,8 @@ created_at
 ```text
 handleMessage:
   workspace topic root 非命令普通文本 -> topic_root
-  shared mode 下未 @智能体的普通文本 -> human_message
+  协作模式下，活跃话题中只有发起人发言时的续聊 -> user_request
+  从第二位参与者发言起，未 @智能体的普通讨论 -> human_message
 
 routeToSession:
   fresh topic 首次 @智能体 -> 确保 root 内容已缓存；缺失时按 root_msg_id 定点回源，不限制发送者类型
@@ -307,7 +308,8 @@ workspace mode 规则：
 ```text
 shared:
   topic root 普通文本记录为 topic_root，并保留实际发送者类型。
-  未 @智能体普通讨论记录为 human_message。
+  只有发起人发言时，其普通追问即使未 @智能体也记录为 user_request。
+  多人参与后，未 @智能体普通讨论记录为 human_message。
   @智能体普通文本记录为 user_request 并触发 selector。
 
 owner_only:
@@ -533,7 +535,7 @@ Planner 多轮输出后，Coder 能收到多轮输出中未被裁剪的部分。
 owner_only 下 owner @Coder 时，Coder 可以收到同 thread Planner 的 agent 输出。
 hub 重启后，同样场景仍可用。
 多智能体同名/不同名 session 不串上下文。
-未 @智能体普通讨论只记录不触发 agent。
+多人参与后，未 @智能体普通讨论只记录不触发 agent。
 ```
 
 回归测试：

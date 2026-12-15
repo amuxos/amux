@@ -926,9 +926,10 @@ func (b *Bridge) handleMessage(ctx context.Context, event *larkim.P2MessageRecei
 		hasImages := len(imageRefs) > 0
 		hasQuotedMessage := strings.TrimSpace(stringPtr(msg.ParentId)) != ""
 		mention := b.messageBotMentionInfo(msg)
+		mention.BotE2E = isBotE2E
 		cmdText := b.stripCurrentBotMention(text, mention)
 		text = normalizeMentionTokens(text, mention.Replacements)
-		if blocked, err := b.blockUnmentionedGroupMessage(ctx, chatID, msg, text, mention); err != nil || blocked {
+		if blocked, err := b.blockUnmentionedGroupMessage(ctx, chatID, openID, msg, text, mention); err != nil || blocked {
 			return err
 		}
 		publicScope := command.ScopeGroup
@@ -1266,11 +1267,18 @@ func (b *Bridge) isPrivateManagementCommand(text string) bool {
 	}
 }
 
-func (b *Bridge) blockUnmentionedGroupMessage(ctx context.Context, chatID string, msg *larkim.EventMessage, text string, mention botMentionInfo) (bool, error) {
+func (b *Bridge) blockUnmentionedGroupMessage(ctx context.Context, chatID, openID string, msg *larkim.EventMessage, text string, mention botMentionInfo) (bool, error) {
 	if mention.Mentioned {
 		return false, nil
 	}
 	if mention.MentionedOtherBot {
+		// A person addressing a different bot is still speaking in the topic.
+		// Keep their message out of this bot's context and command paths.
+		if root := messageRootID(msg); root != "" && isTopicMessage(msg) && !mention.BotE2E && openID != "" && b.db != nil {
+			unlock := b.lockRoute(root)
+			defer unlock()
+			return true, b.db.markOtherTopicParticipant(ctx, b.currentBridgeId(), chatID, root, openID)
+		}
 		return true, nil
 	}
 	count, err := b.chatBotCount(ctx, chatID)
@@ -1285,7 +1293,7 @@ func (b *Bridge) blockUnmentionedGroupMessage(ctx context.Context, chatID string
 		topicCommand = threadCommand(text)
 	}
 	if topicCommand == command.CommandNone && command.Resolve(command.ScopeGroup, text) == command.CommandNone {
-		if b.shouldAllowUnmentionedSharedThreadContext(chatID, messageRootID(msg)) {
+		if isTopicMessage(msg) && b.allowBoundTopicReply(chatID, messageRootID(msg), openID) {
 			return false, nil
 		}
 		return true, nil
@@ -1301,16 +1309,16 @@ func (b *Bridge) blockUnmentionedGroupMessage(ctx context.Context, chatID string
 	return true, notifyErr
 }
 
-func (b *Bridge) shouldAllowUnmentionedSharedThreadContext(chatID, rootMsgID string) bool {
+func (b *Bridge) allowBoundTopicReply(chatID, rootMsgID, openID string) bool {
 	if b == nil || b.db == nil || strings.TrimSpace(chatID) == "" || strings.TrimSpace(rootMsgID) == "" {
 		return false
 	}
 	chat, err := b.db.FindByRootMsg(b.currentBridgeId(), rootMsgID)
-	if err != nil || chat == nil || chat.Status != ChatStatusActive {
+	if err != nil || chat == nil || chat.ChatID != chatID || chat.Status != ChatStatusActive {
 		return false
 	}
 	ws, err := b.currentWorkspace(chatID)
-	return err == nil && ws != nil && ws.Mode == WorkspaceModeShared
+	return err == nil && ws != nil && (ws.Mode == WorkspaceModeShared || (chat.OpenId == openID && b.isBotOwner(openID)))
 }
 
 func multiBotMentionRequiredText() string {
@@ -1423,6 +1431,7 @@ type botMentionInfo struct {
 	Tokens            []string
 	Replacements      map[string]string
 	ExternalBot       bool
+	BotE2E            bool
 }
 
 func (b *Bridge) textBotMentionInfo(text string) botMentionInfo {

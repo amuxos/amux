@@ -17,9 +17,12 @@ those identities and boundaries; [Task](../distributed-task-model.md) defines
 delegation and persistent instances.
 
 Group shared access, message handling (`thread|singleton`) and required Linux
-user isolation are independent settings. Shared topic discussion without a bot
-mention can become bounded context without starting another response. Explicit
-commands still follow scope, Agent capability and binding-control checks.
+user isolation are independent settings. In an active group topic, the person who started
+the Session can send ordinary follow-ups without mentioning the bot while they
+are the only participant. Starting with the first message from a second user,
+everyone must mention the bot to submit a request. Unmentioned discussion in
+shared mode can still become bounded context. Commands retain their scope,
+Agent capability and binding-control checks.
 
 A distribution can require personal credential admission for a new Feishu
 Session when its conversation policy requires Linux user isolation. The Bridge

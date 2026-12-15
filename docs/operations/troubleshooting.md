@@ -9,7 +9,7 @@ before resending a request whose outcome is uncertain.
 | Symptom | First check | Next action |
 | --- | --- | --- |
 | Bot never responds | Correct bot, real @mention in a group, bot access and setup | Try `/amux` in private chat; operator checks Bridge connection and app permissions |
-| Group discussion gets no answer | Shared topics require a mention to trigger work | @mention the bot in the existing topic with a specific follow-up |
+| Group discussion gets no answer | Once a second person speaks, every request needs a mention | @mention the bot in the existing topic with a specific follow-up |
 | Other members are denied | Owner-only/shared access policy | Owner checks the group's `/amux` settings; sharing the group is insufficient |
 | A card appears, then launch fails | Selected expert, Runtime and native Agent login | Operator runs Agent diagnosis on the executing host |
 | Work appears stuck | Pending permission card, active turn or queued input | Resolve the current request; use `/status` or context help before interrupting |

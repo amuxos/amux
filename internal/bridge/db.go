@@ -454,6 +454,10 @@ func (b *bridgeDB) migrate() error {
 	if err := b.rebuildLegacyChatTableIfNeeded(); err != nil {
 		return err
 	}
+	// NULL marks bindings whose retained conversation predates participation tracking.
+	if err := b.addColumnIfMissing(`ALTER TABLE lark_chats ADD COLUMN multi_user_topic INTEGER`); err != nil {
+		return err
+	}
 	if err := b.NormalizeActiveBindings(); err != nil {
 		return err
 	}

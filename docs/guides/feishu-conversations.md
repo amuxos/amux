@@ -42,7 +42,7 @@ are explained below.
 
 1. Mention the bot with a goal, material, expected deliverable and allowed actions.
 2. Wait for its reply card, check what it is doing, and handle any permission request.
-3. Reply inside the same topic and mention the bot to continue the work.
+3. Reply in the same topic. If only you have spoken, you can skip the mention.
 4. Verify the deliverable and completion status. Use a new root message for a
    separate request that needs independent context.
 
@@ -53,12 +53,13 @@ For example:
 
 Then reply in that topic:
 
-> @assistant Expand the second risk into reproduction conditions, affected scope
+> Expand the second risk into reproduction conditions, affected scope
 > and two possible fixes, using the same material.
 
-In a shared topic, ordinary discussion without mentioning the bot is recorded
-as bounded context and does not itself trigger a response. Mention the bot when
-you want it to act on that discussion; silence on every human message is expected.
+As soon as another person joins the conversation, everyone needs to mention
+the bot for each request, including you. This applies to the other person's
+first message. In shared mode, messages without a mention can provide context
+for a later request without triggering a reply.
 
 ### What happens if you follow up during a response
 
