@@ -4980,8 +4980,11 @@ type SubmitRequest struct {
 	ManageSystemInstructions bool `protobuf:"varint,15,opt,name=manage_system_instructions,json=manageSystemInstructions,proto3" json:"manage_system_instructions,omitempty"`
 	// Optional native-conversation pin for an asynchronous question answer.
 	ExpectedAgentSessionId string `protobuf:"bytes,16,opt,name=expected_agent_session_id,json=expectedAgentSessionId,proto3" json:"expected_agent_session_id,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Set by the Hub only for the current experiment state.
+	CoordinateInput bool   `protobuf:"varint,17,opt,name=coordinate_input,json=coordinateInput,proto3" json:"coordinate_input,omitempty"`
+	CompletedTaskId string `protobuf:"bytes,18,opt,name=completed_task_id,json=completedTaskId,proto3" json:"completed_task_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SubmitRequest) Reset() {
@@ -5122,6 +5125,20 @@ func (x *SubmitRequest) GetManageSystemInstructions() bool {
 func (x *SubmitRequest) GetExpectedAgentSessionId() string {
 	if x != nil {
 		return x.ExpectedAgentSessionId
+	}
+	return ""
+}
+
+func (x *SubmitRequest) GetCoordinateInput() bool {
+	if x != nil {
+		return x.CoordinateInput
+	}
+	return false
+}
+
+func (x *SubmitRequest) GetCompletedTaskId() string {
+	if x != nil {
+		return x.CompletedTaskId
 	}
 	return ""
 }
@@ -10885,8 +10902,11 @@ type SubmitSubtaskRequest struct {
 	// legacy-host tasks and for hubs without a principal store.
 	AgentActorToken          string `protobuf:"bytes,3,opt,name=agent_actor_token,json=agentActorToken,proto3" json:"agent_actor_token,omitempty"`
 	AgentActorTokenExpiresAt int64  `protobuf:"varint,4,opt,name=agent_actor_token_expires_at,json=agentActorTokenExpiresAt,proto3" json:"agent_actor_token_expires_at,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Session MCP can request the foreground default for an omitted mode.
+	// The Hub checks the parent, notification preference and live feature flag.
+	PreferPersistent bool `protobuf:"varint,5,opt,name=prefer_persistent,json=preferPersistent,proto3" json:"prefer_persistent,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SubmitSubtaskRequest) Reset() {
@@ -10947,11 +10967,20 @@ func (x *SubmitSubtaskRequest) GetAgentActorTokenExpiresAt() int64 {
 	return 0
 }
 
+func (x *SubmitSubtaskRequest) GetPreferPersistent() bool {
+	if x != nil {
+		return x.PreferPersistent
+	}
+	return false
+}
+
 type SubmitSubtaskResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TaskJson      []byte                 `protobuf:"bytes,1,opt,name=task_json,json=taskJson,proto3" json:"task_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TaskJson []byte                 `protobuf:"bytes,1,opt,name=task_json,json=taskJson,proto3" json:"task_json,omitempty"`
+	// True only when the Hub registered a parent completion watch.
+	ParentNoticeScheduled bool `protobuf:"varint,2,opt,name=parent_notice_scheduled,json=parentNoticeScheduled,proto3" json:"parent_notice_scheduled,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *SubmitSubtaskResponse) Reset() {
@@ -10989,6 +11018,13 @@ func (x *SubmitSubtaskResponse) GetTaskJson() []byte {
 		return x.TaskJson
 	}
 	return nil
+}
+
+func (x *SubmitSubtaskResponse) GetParentNoticeScheduled() bool {
+	if x != nil {
+		return x.ParentNoticeScheduled
+	}
+	return false
 }
 
 type GetSubtaskRequest struct {
@@ -11084,8 +11120,10 @@ type ListSubtasksRequest struct {
 	// Positive values request only statistics fields and authorization provenance
 	// for retained runs requested at or after this Unix second.
 	StatisticsSinceUnix int64 `protobuf:"varint,1,opt,name=statistics_since_unix,json=statisticsSinceUnix,proto3" json:"statistics_since_unix,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Compact persistent run previews for this parent only. Excludes statistics.
+	BackgroundParentSessionId string `protobuf:"bytes,2,opt,name=background_parent_session_id,json=backgroundParentSessionId,proto3" json:"background_parent_session_id,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *ListSubtasksRequest) Reset() {
@@ -11125,10 +11163,17 @@ func (x *ListSubtasksRequest) GetStatisticsSinceUnix() int64 {
 	return 0
 }
 
+func (x *ListSubtasksRequest) GetBackgroundParentSessionId() string {
+	if x != nil {
+		return x.BackgroundParentSessionId
+	}
+	return ""
+}
+
 type ListSubtasksResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	TasksJson [][]byte               `protobuf:"bytes,1,rep,name=tasks_json,json=tasksJson,proto3" json:"tasks_json,omitempty"`
-	// Present on statistics reads from Hubs that report fan-out coverage.
+	// Present for statistics and scoped background reads with fan-out coverage.
 	ReportingRuntimes *int32 `protobuf:"varint,2,opt,name=reporting_runtimes,json=reportingRuntimes,proto3,oneof" json:"reporting_runtimes,omitempty"`
 	ConnectedRuntimes int32  `protobuf:"varint,3,opt,name=connected_runtimes,json=connectedRuntimes,proto3" json:"connected_runtimes,omitempty"`
 	unknownFields     protoimpl.UnknownFields
@@ -17277,6 +17322,279 @@ func (x *AmuxdGetTurnResultResponse) GetResult() *TurnResultPayload {
 	return nil
 }
 
+type CoordinateRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ParentSessionId string                 `protobuf:"bytes,1,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	// Preparation requires the actual executing turn. Commit uses the issued ticket.
+	TurnId          string `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Text            string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	DecisionId      string `protobuf:"bytes,4,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`
+	PlanJson        []byte `protobuf:"bytes,5,opt,name=plan_json,json=planJson,proto3" json:"plan_json,omitempty"`
+	CompletedTaskId string `protobuf:"bytes,6,opt,name=completed_task_id,json=completedTaskId,proto3" json:"completed_task_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CoordinateRequest) Reset() {
+	*x = CoordinateRequest{}
+	mi := &file_amux_v1_amux_proto_msgTypes[245]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinateRequest) ProtoMessage() {}
+
+func (x *CoordinateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_amux_v1_amux_proto_msgTypes[245]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinateRequest.ProtoReflect.Descriptor instead.
+func (*CoordinateRequest) Descriptor() ([]byte, []int) {
+	return file_amux_v1_amux_proto_rawDescGZIP(), []int{245}
+}
+
+func (x *CoordinateRequest) GetParentSessionId() string {
+	if x != nil {
+		return x.ParentSessionId
+	}
+	return ""
+}
+
+func (x *CoordinateRequest) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *CoordinateRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *CoordinateRequest) GetDecisionId() string {
+	if x != nil {
+		return x.DecisionId
+	}
+	return ""
+}
+
+func (x *CoordinateRequest) GetPlanJson() []byte {
+	if x != nil {
+		return x.PlanJson
+	}
+	return nil
+}
+
+func (x *CoordinateRequest) GetCompletedTaskId() string {
+	if x != nil {
+		return x.CompletedTaskId
+	}
+	return ""
+}
+
+type CoordinateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DecisionId    string                 `protobuf:"bytes,1,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`
+	ContextJson   []byte                 `protobuf:"bytes,2,opt,name=context_json,json=contextJson,proto3" json:"context_json,omitempty"`
+	ReceiptJson   []byte                 `protobuf:"bytes,3,opt,name=receipt_json,json=receiptJson,proto3" json:"receipt_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CoordinateResponse) Reset() {
+	*x = CoordinateResponse{}
+	mi := &file_amux_v1_amux_proto_msgTypes[246]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinateResponse) ProtoMessage() {}
+
+func (x *CoordinateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_amux_v1_amux_proto_msgTypes[246]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinateResponse.ProtoReflect.Descriptor instead.
+func (*CoordinateResponse) Descriptor() ([]byte, []int) {
+	return file_amux_v1_amux_proto_rawDescGZIP(), []int{246}
+}
+
+func (x *CoordinateResponse) GetDecisionId() string {
+	if x != nil {
+		return x.DecisionId
+	}
+	return ""
+}
+
+func (x *CoordinateResponse) GetContextJson() []byte {
+	if x != nil {
+		return x.ContextJson
+	}
+	return nil
+}
+
+func (x *CoordinateResponse) GetReceiptJson() []byte {
+	if x != nil {
+		return x.ReceiptJson
+	}
+	return nil
+}
+
+type UpdateBackgroundTaskRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ParentSessionId string                 `protobuf:"bytes,1,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	TaskId          string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Action          string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"` // append, correct, cancel
+	Text            string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UpdateBackgroundTaskRequest) Reset() {
+	*x = UpdateBackgroundTaskRequest{}
+	mi := &file_amux_v1_amux_proto_msgTypes[247]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateBackgroundTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateBackgroundTaskRequest) ProtoMessage() {}
+
+func (x *UpdateBackgroundTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_amux_v1_amux_proto_msgTypes[247]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateBackgroundTaskRequest.ProtoReflect.Descriptor instead.
+func (*UpdateBackgroundTaskRequest) Descriptor() ([]byte, []int) {
+	return file_amux_v1_amux_proto_rawDescGZIP(), []int{247}
+}
+
+func (x *UpdateBackgroundTaskRequest) GetParentSessionId() string {
+	if x != nil {
+		return x.ParentSessionId
+	}
+	return ""
+}
+
+func (x *UpdateBackgroundTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *UpdateBackgroundTaskRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *UpdateBackgroundTaskRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type UpdateBackgroundTaskResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AgentInstanceId string                 `protobuf:"bytes,1,opt,name=agent_instance_id,json=agentInstanceId,proto3" json:"agent_instance_id,omitempty"`
+	TaskId          string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Delivery        string                 `protobuf:"bytes,3,opt,name=delivery,proto3" json:"delivery,omitempty"` // steered, submitted, cancel_requested or internal unavailable
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UpdateBackgroundTaskResponse) Reset() {
+	*x = UpdateBackgroundTaskResponse{}
+	mi := &file_amux_v1_amux_proto_msgTypes[248]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateBackgroundTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateBackgroundTaskResponse) ProtoMessage() {}
+
+func (x *UpdateBackgroundTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_amux_v1_amux_proto_msgTypes[248]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateBackgroundTaskResponse.ProtoReflect.Descriptor instead.
+func (*UpdateBackgroundTaskResponse) Descriptor() ([]byte, []int) {
+	return file_amux_v1_amux_proto_rawDescGZIP(), []int{248}
+}
+
+func (x *UpdateBackgroundTaskResponse) GetAgentInstanceId() string {
+	if x != nil {
+		return x.AgentInstanceId
+	}
+	return ""
+}
+
+func (x *UpdateBackgroundTaskResponse) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *UpdateBackgroundTaskResponse) GetDelivery() string {
+	if x != nil {
+		return x.Delivery
+	}
+	return ""
+}
+
 var File_amux_v1_amux_proto protoreflect.FileDescriptor
 
 const file_amux_v1_amux_proto_rawDesc = "" +
@@ -17742,7 +18060,7 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\x06cancel\x18\x05 \x01(\bR\x06cancel\x12\x17\n" +
 	"\aturn_id\x18\x06 \x01(\tR\x06turnId\"+\n" +
 	"\x19RespondPermissionResponse\x12\x0e\n" +
-	"\x02ok\x18\x01 \x01(\bR\x02ok\"\x8c\x05\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\"\xe3\x05\n" +
 	"\rSubmitRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
@@ -17760,7 +18078,9 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\x16steer_expected_turn_id\x18\r \x01(\tR\x13steerExpectedTurnId\x12/\n" +
 	"\x13system_instructions\x18\x0e \x01(\tR\x12systemInstructions\x12<\n" +
 	"\x1amanage_system_instructions\x18\x0f \x01(\bR\x18manageSystemInstructions\x129\n" +
-	"\x19expected_agent_session_id\x18\x10 \x01(\tR\x16expectedAgentSessionId\"\xd4\x02\n" +
+	"\x19expected_agent_session_id\x18\x10 \x01(\tR\x16expectedAgentSessionId\x12)\n" +
+	"\x10coordinate_input\x18\x11 \x01(\bR\x0fcoordinateInput\x12*\n" +
+	"\x11completed_task_id\x18\x12 \x01(\tR\x0fcompletedTaskId\"\xd4\x02\n" +
 	"\x0eSubmitResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x17\n" +
 	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12>\n" +
@@ -18245,20 +18565,23 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\n" +
 	"delegation\x18\x01 \x01(\v2\x1f.amux.v1.CoordinationDelegationR\n" +
 	"delegation\x12\x1a\n" +
-	"\baccepted\x18\x02 \x01(\bR\baccepted\"\xbc\x01\n" +
+	"\baccepted\x18\x02 \x01(\bR\baccepted\"\xe9\x01\n" +
 	"\x14SubmitSubtaskRequest\x12\x1b\n" +
 	"\tspec_json\x18\x01 \x01(\fR\bspecJson\x12\x1b\n" +
 	"\tlaunch_id\x18\x02 \x01(\tR\blaunchId\x12*\n" +
 	"\x11agent_actor_token\x18\x03 \x01(\tR\x0fagentActorToken\x12>\n" +
-	"\x1cagent_actor_token_expires_at\x18\x04 \x01(\x03R\x18agentActorTokenExpiresAt\"4\n" +
+	"\x1cagent_actor_token_expires_at\x18\x04 \x01(\x03R\x18agentActorTokenExpiresAt\x12+\n" +
+	"\x11prefer_persistent\x18\x05 \x01(\bR\x10preferPersistent\"l\n" +
 	"\x15SubmitSubtaskResponse\x12\x1b\n" +
-	"\ttask_json\x18\x01 \x01(\fR\btaskJson\"#\n" +
+	"\ttask_json\x18\x01 \x01(\fR\btaskJson\x126\n" +
+	"\x17parent_notice_scheduled\x18\x02 \x01(\bR\x15parentNoticeScheduled\"#\n" +
 	"\x11GetSubtaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"1\n" +
 	"\x12GetSubtaskResponse\x12\x1b\n" +
-	"\ttask_json\x18\x01 \x01(\fR\btaskJson\"I\n" +
+	"\ttask_json\x18\x01 \x01(\fR\btaskJson\"\x8a\x01\n" +
 	"\x13ListSubtasksRequest\x122\n" +
-	"\x15statistics_since_unix\x18\x01 \x01(\x03R\x13statisticsSinceUnix\"\xaf\x01\n" +
+	"\x15statistics_since_unix\x18\x01 \x01(\x03R\x13statisticsSinceUnix\x12?\n" +
+	"\x1cbackground_parent_session_id\x18\x02 \x01(\tR\x19backgroundParentSessionId\"\xaf\x01\n" +
 	"\x14ListSubtasksResponse\x12\x1d\n" +
 	"\n" +
 	"tasks_json\x18\x01 \x03(\fR\ttasksJson\x122\n" +
@@ -18771,7 +19094,29 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\x1aAmuxdGetTurnResultResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x122\n" +
-	"\x06result\x18\x03 \x01(\v2\x1a.amux.v1.TurnResultPayloadR\x06result2\xcc\r\n" +
+	"\x06result\x18\x03 \x01(\v2\x1a.amux.v1.TurnResultPayloadR\x06result\"\xd6\x01\n" +
+	"\x11CoordinateRequest\x12*\n" +
+	"\x11parent_session_id\x18\x01 \x01(\tR\x0fparentSessionId\x12\x17\n" +
+	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1f\n" +
+	"\vdecision_id\x18\x04 \x01(\tR\n" +
+	"decisionId\x12\x1b\n" +
+	"\tplan_json\x18\x05 \x01(\fR\bplanJson\x12*\n" +
+	"\x11completed_task_id\x18\x06 \x01(\tR\x0fcompletedTaskId\"{\n" +
+	"\x12CoordinateResponse\x12\x1f\n" +
+	"\vdecision_id\x18\x01 \x01(\tR\n" +
+	"decisionId\x12!\n" +
+	"\fcontext_json\x18\x02 \x01(\fR\vcontextJson\x12!\n" +
+	"\freceipt_json\x18\x03 \x01(\fR\vreceiptJson\"\x8e\x01\n" +
+	"\x1bUpdateBackgroundTaskRequest\x12*\n" +
+	"\x11parent_session_id\x18\x01 \x01(\tR\x0fparentSessionId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\"\x7f\n" +
+	"\x1cUpdateBackgroundTaskResponse\x12*\n" +
+	"\x11agent_instance_id\x18\x01 \x01(\tR\x0fagentInstanceId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x1a\n" +
+	"\bdelivery\x18\x03 \x01(\tR\bdelivery2\xcc\r\n" +
 	"\aAmuxlet\x12<\n" +
 	"\aCleanup\x12\x17.amux.v1.CleanupRequest\x1a\x18.amux.v1.CleanupResponse\x12W\n" +
 	"\x10ListNativeModels\x12 .amux.v1.ListNativeModelsRequest\x1a!.amux.v1.ListNativeModelsResponse\x12K\n" +
@@ -18863,14 +19208,16 @@ const file_amux_v1_amux_proto_rawDesc = "" +
 	"\tMemoryGet\x12\x19.amux.v1.MemoryGetRequest\x1a\x17.amux.v1.MemoryDocument\x12J\n" +
 	"\fMemoryUpsert\x12\x1c.amux.v1.MemoryUpsertRequest\x1a\x1c.amux.v1.MemoryWriteResponse\x12K\n" +
 	"\fMemoryForget\x12\x1c.amux.v1.MemoryForgetRequest\x1a\x1d.amux.v1.MemoryForgetResponse\x124\n" +
-	"\x06Tunnel\x12\x12.amux.v1.TunnelMsg\x1a\x12.amux.v1.TunnelMsg(\x010\x012\xbb\n" +
-	"\n" +
+	"\x06Tunnel\x12\x12.amux.v1.TunnelMsg\x1a\x12.amux.v1.TunnelMsg(\x010\x012\xe7\v\n" +
 	"\bAmuxTask\x12L\n" +
 	"\x11ResolveParentTurn\x12\x1a.amux.v1.ActiveTurnRequest\x1a\x1b.amux.v1.ActiveTurnResponse\x12N\n" +
 	"\rSubmitSubtask\x12\x1d.amux.v1.SubmitSubtaskRequest\x1a\x1e.amux.v1.SubmitSubtaskResponse\x12E\n" +
 	"\n" +
 	"GetSubtask\x12\x1a.amux.v1.GetSubtaskRequest\x1a\x1b.amux.v1.GetSubtaskResponse\x12K\n" +
-	"\fListSubtasks\x12\x1c.amux.v1.ListSubtasksRequest\x1a\x1d.amux.v1.ListSubtasksResponse\x12N\n" +
+	"\fListSubtasks\x12\x1c.amux.v1.ListSubtasksRequest\x1a\x1d.amux.v1.ListSubtasksResponse\x12E\n" +
+	"\n" +
+	"Coordinate\x12\x1a.amux.v1.CoordinateRequest\x1a\x1b.amux.v1.CoordinateResponse\x12c\n" +
+	"\x14UpdateBackgroundTask\x12$.amux.v1.UpdateBackgroundTaskRequest\x1a%.amux.v1.UpdateBackgroundTaskResponse\x12N\n" +
 	"\rPruneSubtasks\x12\x1d.amux.v1.PruneSubtasksRequest\x1a\x1e.amux.v1.PruneSubtasksResponse\x12N\n" +
 	"\rCancelSubtask\x12\x1d.amux.v1.CancelSubtaskRequest\x1a\x1e.amux.v1.CancelSubtaskResponse\x12o\n" +
 	"\x18RespondSubtaskPermission\x12(.amux.v1.RespondSubtaskPermissionRequest\x1a).amux.v1.RespondSubtaskPermissionResponse\x12G\n" +
@@ -18905,7 +19252,7 @@ func file_amux_v1_amux_proto_rawDescGZIP() []byte {
 }
 
 var file_amux_v1_amux_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_amux_v1_amux_proto_msgTypes = make([]protoimpl.MessageInfo, 256)
+var file_amux_v1_amux_proto_msgTypes = make([]protoimpl.MessageInfo, 260)
 var file_amux_v1_amux_proto_goTypes = []any{
 	(AttachRequest_TimelineMode)(0),           // 0: amux.v1.AttachRequest.TimelineMode
 	(AttachEvent_Kind)(0),                     // 1: amux.v1.AttachEvent.Kind
@@ -19154,17 +19501,21 @@ var file_amux_v1_amux_proto_goTypes = []any{
 	(*TurnResultDelivery)(nil),                // 244: amux.v1.TurnResultDelivery
 	(*TurnResultPayload)(nil),                 // 245: amux.v1.TurnResultPayload
 	(*AmuxdGetTurnResultResponse)(nil),        // 246: amux.v1.AmuxdGetTurnResultResponse
-	nil,                                       // 247: amux.v1.AgentProfileSpec.CredentialEnvSuggestionsEntry
-	nil,                                       // 248: amux.v1.AgentProfileProvider.ThinkingEntry
-	nil,                                       // 249: amux.v1.MaterializeCredentialResponse.FilesEntry
-	nil,                                       // 250: amux.v1.TargetCapabilities.LabelsEntry
-	nil,                                       // 251: amux.v1.TargetCapabilities.CredentialProfilesEntry
-	nil,                                       // 252: amux.v1.RuntimeLoad.PerAgentRunningEntry
-	nil,                                       // 253: amux.v1.RuntimeLoad.PerAgentReservedEntry
-	nil,                                       // 254: amux.v1.Principal.MetadataEntry
-	nil,                                       // 255: amux.v1.CreatePrincipalRequest.MetadataEntry
-	nil,                                       // 256: amux.v1.ProxyModelRequest.HeadersEntry
-	nil,                                       // 257: amux.v1.ProxyModelChunk.HeadersEntry
+	(*CoordinateRequest)(nil),                 // 247: amux.v1.CoordinateRequest
+	(*CoordinateResponse)(nil),                // 248: amux.v1.CoordinateResponse
+	(*UpdateBackgroundTaskRequest)(nil),       // 249: amux.v1.UpdateBackgroundTaskRequest
+	(*UpdateBackgroundTaskResponse)(nil),      // 250: amux.v1.UpdateBackgroundTaskResponse
+	nil,                                       // 251: amux.v1.AgentProfileSpec.CredentialEnvSuggestionsEntry
+	nil,                                       // 252: amux.v1.AgentProfileProvider.ThinkingEntry
+	nil,                                       // 253: amux.v1.MaterializeCredentialResponse.FilesEntry
+	nil,                                       // 254: amux.v1.TargetCapabilities.LabelsEntry
+	nil,                                       // 255: amux.v1.TargetCapabilities.CredentialProfilesEntry
+	nil,                                       // 256: amux.v1.RuntimeLoad.PerAgentRunningEntry
+	nil,                                       // 257: amux.v1.RuntimeLoad.PerAgentReservedEntry
+	nil,                                       // 258: amux.v1.Principal.MetadataEntry
+	nil,                                       // 259: amux.v1.CreatePrincipalRequest.MetadataEntry
+	nil,                                       // 260: amux.v1.ProxyModelRequest.HeadersEntry
+	nil,                                       // 261: amux.v1.ProxyModelChunk.HeadersEntry
 }
 var file_amux_v1_amux_proto_depIdxs = []int32{
 	5,   // 0: amux.v1.MemorySearchResponse.matches:type_name -> amux.v1.MemoryMatch
@@ -19172,9 +19523,9 @@ var file_amux_v1_amux_proto_depIdxs = []int32{
 	18,  // 2: amux.v1.AgentProfilePlacement.requires:type_name -> amux.v1.AgentProfileRequirements
 	19,  // 3: amux.v1.AgentProfileSpec.placement:type_name -> amux.v1.AgentProfilePlacement
 	22,  // 4: amux.v1.AgentProfileSpec.provider:type_name -> amux.v1.AgentProfileProvider
-	247, // 5: amux.v1.AgentProfileSpec.credential_env_suggestions:type_name -> amux.v1.AgentProfileSpec.CredentialEnvSuggestionsEntry
+	251, // 5: amux.v1.AgentProfileSpec.credential_env_suggestions:type_name -> amux.v1.AgentProfileSpec.CredentialEnvSuggestionsEntry
 	21,  // 6: amux.v1.AgentProfileSpec.snapshot_skill_files:type_name -> amux.v1.AgentProfileSkillFile
-	248, // 7: amux.v1.AgentProfileProvider.thinking:type_name -> amux.v1.AgentProfileProvider.ThinkingEntry
+	252, // 7: amux.v1.AgentProfileProvider.thinking:type_name -> amux.v1.AgentProfileProvider.ThinkingEntry
 	20,  // 8: amux.v1.AgentProfileInfo.profile:type_name -> amux.v1.AgentProfileSpec
 	23,  // 9: amux.v1.AgentProfileInfo.skills:type_name -> amux.v1.AgentProfileSkillInfo
 	24,  // 10: amux.v1.ListAgentProfilesResponse.profiles:type_name -> amux.v1.AgentProfileInfo
@@ -19182,13 +19533,13 @@ var file_amux_v1_amux_proto_depIdxs = []int32{
 	20,  // 12: amux.v1.RunRequest.profile_spec:type_name -> amux.v1.AgentProfileSpec
 	17,  // 13: amux.v1.RunRequest.execution_identity:type_name -> amux.v1.ExecutionIdentity
 	13,  // 14: amux.v1.RunResponse.session:type_name -> amux.v1.Session
-	249, // 15: amux.v1.MaterializeCredentialResponse.files:type_name -> amux.v1.MaterializeCredentialResponse.FilesEntry
+	253, // 15: amux.v1.MaterializeCredentialResponse.files:type_name -> amux.v1.MaterializeCredentialResponse.FilesEntry
 	36,  // 16: amux.v1.ListCredentialsResponse.profiles:type_name -> amux.v1.CredentialProfileMetadata
-	250, // 17: amux.v1.TargetCapabilities.labels:type_name -> amux.v1.TargetCapabilities.LabelsEntry
+	254, // 17: amux.v1.TargetCapabilities.labels:type_name -> amux.v1.TargetCapabilities.LabelsEntry
 	39,  // 18: amux.v1.TargetCapabilities.agents:type_name -> amux.v1.AgentCapacity
-	251, // 19: amux.v1.TargetCapabilities.credential_profiles:type_name -> amux.v1.TargetCapabilities.CredentialProfilesEntry
-	252, // 20: amux.v1.RuntimeLoad.per_agent_running:type_name -> amux.v1.RuntimeLoad.PerAgentRunningEntry
-	253, // 21: amux.v1.RuntimeLoad.per_agent_reserved:type_name -> amux.v1.RuntimeLoad.PerAgentReservedEntry
+	255, // 19: amux.v1.TargetCapabilities.credential_profiles:type_name -> amux.v1.TargetCapabilities.CredentialProfilesEntry
+	256, // 20: amux.v1.RuntimeLoad.per_agent_running:type_name -> amux.v1.RuntimeLoad.PerAgentRunningEntry
+	257, // 21: amux.v1.RuntimeLoad.per_agent_reserved:type_name -> amux.v1.RuntimeLoad.PerAgentReservedEntry
 	38,  // 22: amux.v1.Target.capabilities:type_name -> amux.v1.TargetCapabilities
 	13,  // 23: amux.v1.Target.sessions:type_name -> amux.v1.Session
 	41,  // 24: amux.v1.Target.load:type_name -> amux.v1.RuntimeLoad
@@ -19231,8 +19582,8 @@ var file_amux_v1_amux_proto_depIdxs = []int32{
 	157, // 61: amux.v1.PruneSubtasksResponse.tasks:type_name -> amux.v1.PrunedSubtask
 	158, // 62: amux.v1.PruneSubtasksResponse.skipped:type_name -> amux.v1.SkippedSubtask
 	17,  // 63: amux.v1.AgentInstance.execution_identity:type_name -> amux.v1.ExecutionIdentity
-	254, // 64: amux.v1.Principal.metadata:type_name -> amux.v1.Principal.MetadataEntry
-	255, // 65: amux.v1.CreatePrincipalRequest.metadata:type_name -> amux.v1.CreatePrincipalRequest.MetadataEntry
+	258, // 64: amux.v1.Principal.metadata:type_name -> amux.v1.Principal.MetadataEntry
+	259, // 65: amux.v1.CreatePrincipalRequest.metadata:type_name -> amux.v1.CreatePrincipalRequest.MetadataEntry
 	167, // 66: amux.v1.PrincipalResponse.principal:type_name -> amux.v1.Principal
 	172, // 67: amux.v1.ListPrincipalAliasesResponse.aliases:type_name -> amux.v1.PrincipalAlias
 	167, // 68: amux.v1.ListPrincipalsResponse.principals:type_name -> amux.v1.Principal
@@ -19243,8 +19594,8 @@ var file_amux_v1_amux_proto_depIdxs = []int32{
 	202, // 73: amux.v1.ListSchedulesResponse.schedules:type_name -> amux.v1.ScheduleItem
 	202, // 74: amux.v1.GetScheduleResponse.schedule:type_name -> amux.v1.ScheduleItem
 	202, // 75: amux.v1.UpdateScheduleResponse.schedule:type_name -> amux.v1.ScheduleItem
-	256, // 76: amux.v1.ProxyModelRequest.headers:type_name -> amux.v1.ProxyModelRequest.HeadersEntry
-	257, // 77: amux.v1.ProxyModelChunk.headers:type_name -> amux.v1.ProxyModelChunk.HeadersEntry
+	260, // 76: amux.v1.ProxyModelRequest.headers:type_name -> amux.v1.ProxyModelRequest.HeadersEntry
+	261, // 77: amux.v1.ProxyModelChunk.headers:type_name -> amux.v1.ProxyModelChunk.HeadersEntry
 	17,  // 78: amux.v1.ListNativeModelsRequest.execution_identity:type_name -> amux.v1.ExecutionIdentity
 	224, // 79: amux.v1.NativeModel.variants:type_name -> amux.v1.NativeModelVariant
 	223, // 80: amux.v1.ListNativeModelsResponse.models:type_name -> amux.v1.NativeModel
@@ -19348,134 +19699,138 @@ var file_amux_v1_amux_proto_depIdxs = []int32{
 	150, // 178: amux.v1.AmuxTask.SubmitSubtask:input_type -> amux.v1.SubmitSubtaskRequest
 	152, // 179: amux.v1.AmuxTask.GetSubtask:input_type -> amux.v1.GetSubtaskRequest
 	154, // 180: amux.v1.AmuxTask.ListSubtasks:input_type -> amux.v1.ListSubtasksRequest
-	156, // 181: amux.v1.AmuxTask.PruneSubtasks:input_type -> amux.v1.PruneSubtasksRequest
-	160, // 182: amux.v1.AmuxTask.CancelSubtask:input_type -> amux.v1.CancelSubtaskRequest
-	162, // 183: amux.v1.AmuxTask.RespondSubtaskPermission:input_type -> amux.v1.RespondSubtaskPermissionRequest
-	164, // 184: amux.v1.AmuxTask.StreamSubtask:input_type -> amux.v1.StreamSubtaskRequest
-	188, // 185: amux.v1.AmuxTask.ListAgentInstances:input_type -> amux.v1.ListAgentInstancesRequest
-	190, // 186: amux.v1.AmuxTask.GetAgentInstance:input_type -> amux.v1.GetAgentInstanceRequest
-	192, // 187: amux.v1.AmuxTask.SendAgentMessage:input_type -> amux.v1.SendAgentMessageRequest
-	194, // 188: amux.v1.AmuxTask.InterruptAgentInstance:input_type -> amux.v1.InterruptAgentInstanceRequest
-	196, // 189: amux.v1.AmuxTask.WaitAgentInstance:input_type -> amux.v1.WaitAgentInstanceRequest
-	198, // 190: amux.v1.AmuxTask.DescribeAgentInstance:input_type -> amux.v1.DescribeAgentInstanceRequest
-	200, // 191: amux.v1.AmuxTask.CleanupAgentInstance:input_type -> amux.v1.CleanupAgentInstanceRequest
-	131, // 192: amux.v1.CoordinationService.ListCollaborators:input_type -> amux.v1.ListCollaboratorsRequest
-	140, // 193: amux.v1.CoordinationService.Delegate:input_type -> amux.v1.DelegateRequest
-	142, // 194: amux.v1.CoordinationService.GetDelegation:input_type -> amux.v1.GetDelegationRequest
-	144, // 195: amux.v1.CoordinationService.WaitDelegation:input_type -> amux.v1.WaitDelegationRequest
-	146, // 196: amux.v1.CoordinationService.InterveneDelegation:input_type -> amux.v1.InterveneDelegationRequest
-	148, // 197: amux.v1.CoordinationService.CancelDelegation:input_type -> amux.v1.CancelDelegationRequest
-	226, // 198: amux.v1.RuntimeMaintenance.Maintain:input_type -> amux.v1.MaintenanceRequest
-	231, // 199: amux.v1.Amuxlet.Cleanup:output_type -> amux.v1.CleanupResponse
-	225, // 200: amux.v1.Amuxlet.ListNativeModels:output_type -> amux.v1.ListNativeModelsResponse
-	219, // 201: amux.v1.Amuxlet.PutSessionFile:output_type -> amux.v1.SessionFileResponse
-	219, // 202: amux.v1.Amuxlet.ReadSessionArtifact:output_type -> amux.v1.SessionFileResponse
-	30,  // 203: amux.v1.Amuxlet.Run:output_type -> amux.v1.RunResponse
-	46,  // 204: amux.v1.Amuxlet.Info:output_type -> amux.v1.InfoResponse
-	44,  // 205: amux.v1.Amuxlet.List:output_type -> amux.v1.ListResponse
-	50,  // 206: amux.v1.Amuxlet.Kill:output_type -> amux.v1.KillResponse
-	30,  // 207: amux.v1.Amuxlet.Restart:output_type -> amux.v1.RunResponse
-	53,  // 208: amux.v1.Amuxlet.ChangeCwd:output_type -> amux.v1.ChangeCwdResponse
-	55,  // 209: amux.v1.Amuxlet.Sleep:output_type -> amux.v1.SleepResponse
-	30,  // 210: amux.v1.Amuxlet.Resume:output_type -> amux.v1.RunResponse
-	58,  // 211: amux.v1.Amuxlet.Prune:output_type -> amux.v1.PruneResponse
-	60,  // 212: amux.v1.Amuxlet.Interrupt:output_type -> amux.v1.InterruptResponse
-	62,  // 213: amux.v1.Amuxlet.Attach:output_type -> amux.v1.AttachEvent
-	66,  // 214: amux.v1.Amuxlet.Submit:output_type -> amux.v1.SubmitResponse
-	66,  // 215: amux.v1.Amuxlet.SteerQueued:output_type -> amux.v1.SubmitResponse
-	16,  // 216: amux.v1.Amuxlet.Goal:output_type -> amux.v1.GoalResponse
-	82,  // 217: amux.v1.Amuxlet.QueueList:output_type -> amux.v1.QueueListResponse
-	84,  // 218: amux.v1.Amuxlet.QueueClear:output_type -> amux.v1.QueueClearResponse
-	86,  // 219: amux.v1.Amuxlet.QueueCancel:output_type -> amux.v1.QueueCancelResponse
-	64,  // 220: amux.v1.Amuxlet.RespondPermission:output_type -> amux.v1.RespondPermissionResponse
-	74,  // 221: amux.v1.Amuxlet.GetLocalExpertAuthoringTurn:output_type -> amux.v1.LocalExpertAuthoringTurnResponse
-	237, // 222: amux.v1.Amuxlet.GetTurnResult:output_type -> amux.v1.GetTurnResultResponse
-	187, // 223: amux.v1.Amuxlet.RevokePrincipalLaunches:output_type -> amux.v1.RevokePrincipalLaunchesResponse
-	231, // 224: amux.v1.Amuxd.Cleanup:output_type -> amux.v1.CleanupResponse
-	235, // 225: amux.v1.Amuxd.ConsoleManagement:output_type -> amux.v1.ConsoleManagementResponse
-	221, // 226: amux.v1.Amuxd.ProxyModel:output_type -> amux.v1.ProxyModelChunk
-	30,  // 227: amux.v1.Amuxd.Run:output_type -> amux.v1.RunResponse
-	48,  // 228: amux.v1.Amuxd.Info:output_type -> amux.v1.HubInfoResponse
-	99,  // 229: amux.v1.Amuxd.ListTargets:output_type -> amux.v1.ListTargetsResponse
-	101, // 230: amux.v1.Amuxd.FeishuStatus:output_type -> amux.v1.FeishuStatusResponse
-	104, // 231: amux.v1.Amuxd.FeishuBindings:output_type -> amux.v1.FeishuBindingsResponse
-	107, // 232: amux.v1.Amuxd.FeishuBots:output_type -> amux.v1.FeishuBotsResponse
-	233, // 233: amux.v1.Amuxd.SendFeishuMessage:output_type -> amux.v1.SendFeishuMessageResponse
-	112, // 234: amux.v1.Amuxd.FeishuBotSessionStatus:output_type -> amux.v1.FeishuBotSessionStatusResponse
-	112, // 235: amux.v1.Amuxd.FeishuBotSessionBind:output_type -> amux.v1.FeishuBotSessionStatusResponse
-	112, // 236: amux.v1.Amuxd.FeishuBotSessionOff:output_type -> amux.v1.FeishuBotSessionStatusResponse
-	116, // 237: amux.v1.Amuxd.FeishuContextExplain:output_type -> amux.v1.FeishuContextExplainResponse
-	50,  // 238: amux.v1.Amuxd.Kill:output_type -> amux.v1.KillResponse
-	30,  // 239: amux.v1.Amuxd.Restart:output_type -> amux.v1.RunResponse
-	53,  // 240: amux.v1.Amuxd.ChangeCwd:output_type -> amux.v1.ChangeCwdResponse
-	55,  // 241: amux.v1.Amuxd.Sleep:output_type -> amux.v1.SleepResponse
-	30,  // 242: amux.v1.Amuxd.Resume:output_type -> amux.v1.RunResponse
-	58,  // 243: amux.v1.Amuxd.Prune:output_type -> amux.v1.PruneResponse
-	60,  // 244: amux.v1.Amuxd.Interrupt:output_type -> amux.v1.InterruptResponse
-	62,  // 245: amux.v1.Amuxd.Attach:output_type -> amux.v1.AttachEvent
-	66,  // 246: amux.v1.Amuxd.Submit:output_type -> amux.v1.SubmitResponse
-	16,  // 247: amux.v1.Amuxd.Goal:output_type -> amux.v1.GoalResponse
-	82,  // 248: amux.v1.Amuxd.QueueList:output_type -> amux.v1.QueueListResponse
-	84,  // 249: amux.v1.Amuxd.QueueClear:output_type -> amux.v1.QueueClearResponse
-	86,  // 250: amux.v1.Amuxd.QueueCancel:output_type -> amux.v1.QueueCancelResponse
-	64,  // 251: amux.v1.Amuxd.RespondPermission:output_type -> amux.v1.RespondPermissionResponse
-	205, // 252: amux.v1.Amuxd.CreateSchedule:output_type -> amux.v1.CreateScheduleResponse
-	207, // 253: amux.v1.Amuxd.ListSchedules:output_type -> amux.v1.ListSchedulesResponse
-	209, // 254: amux.v1.Amuxd.GetSchedule:output_type -> amux.v1.GetScheduleResponse
-	211, // 255: amux.v1.Amuxd.DeleteSchedule:output_type -> amux.v1.DeleteScheduleResponse
-	213, // 256: amux.v1.Amuxd.UpdateSchedule:output_type -> amux.v1.UpdateScheduleResponse
-	215, // 257: amux.v1.Amuxd.SetScheduleEnabled:output_type -> amux.v1.SetScheduleEnabledResponse
-	217, // 258: amux.v1.Amuxd.TriggerSchedule:output_type -> amux.v1.TriggerScheduleResponse
-	246, // 259: amux.v1.Amuxd.GetTurnResult:output_type -> amux.v1.AmuxdGetTurnResultResponse
-	32,  // 260: amux.v1.Amuxd.MaterializeCredential:output_type -> amux.v1.MaterializeCredentialResponse
-	36,  // 261: amux.v1.Amuxd.SetCredential:output_type -> amux.v1.CredentialProfileMetadata
-	36,  // 262: amux.v1.Amuxd.GetCredential:output_type -> amux.v1.CredentialProfileMetadata
-	37,  // 263: amux.v1.Amuxd.ListCredentials:output_type -> amux.v1.ListCredentialsResponse
-	169, // 264: amux.v1.Amuxd.CreatePrincipal:output_type -> amux.v1.PrincipalResponse
-	174, // 265: amux.v1.Amuxd.ListPrincipals:output_type -> amux.v1.ListPrincipalsResponse
-	173, // 266: amux.v1.Amuxd.ListPrincipalAliases:output_type -> amux.v1.ListPrincipalAliasesResponse
-	169, // 267: amux.v1.Amuxd.DisablePrincipal:output_type -> amux.v1.PrincipalResponse
-	169, // 268: amux.v1.Amuxd.BindPrincipalAlias:output_type -> amux.v1.PrincipalResponse
-	178, // 269: amux.v1.Amuxd.GrantPrincipalDelegation:output_type -> amux.v1.GrantPrincipalDelegationResponse
-	181, // 270: amux.v1.Amuxd.RevokePrincipalDelegation:output_type -> amux.v1.EmptyResponse
-	181, // 271: amux.v1.Amuxd.GrantServicePrincipalMember:output_type -> amux.v1.EmptyResponse
-	181, // 272: amux.v1.Amuxd.RevokeServicePrincipalMember:output_type -> amux.v1.EmptyResponse
-	183, // 273: amux.v1.Amuxd.CreatePrincipalEnrollment:output_type -> amux.v1.CreatePrincipalEnrollmentResponse
-	185, // 274: amux.v1.Amuxd.GetIsolationStatus:output_type -> amux.v1.GetIsolationStatusResponse
-	26,  // 275: amux.v1.Amuxd.ListAgentProfiles:output_type -> amux.v1.ListAgentProfilesResponse
-	28,  // 276: amux.v1.Amuxd.GetAgentProfile:output_type -> amux.v1.GetAgentProfileResponse
-	77,  // 277: amux.v1.Amuxd.ReadLocalExpert:output_type -> amux.v1.ReadLocalExpertResponse
-	79,  // 278: amux.v1.Amuxd.ChangeLocalExpert:output_type -> amux.v1.ChangeLocalExpertResponse
-	3,   // 279: amux.v1.Amuxd.GetMemoryBinding:output_type -> amux.v1.MemoryBindingResponse
-	6,   // 280: amux.v1.Amuxd.MemorySearch:output_type -> amux.v1.MemorySearchResponse
-	8,   // 281: amux.v1.Amuxd.MemoryGet:output_type -> amux.v1.MemoryDocument
-	10,  // 282: amux.v1.Amuxd.MemoryUpsert:output_type -> amux.v1.MemoryWriteResponse
-	12,  // 283: amux.v1.Amuxd.MemoryForget:output_type -> amux.v1.MemoryForgetResponse
-	88,  // 284: amux.v1.Amuxd.Tunnel:output_type -> amux.v1.TunnelMsg
-	69,  // 285: amux.v1.AmuxTask.ResolveParentTurn:output_type -> amux.v1.ActiveTurnResponse
-	151, // 286: amux.v1.AmuxTask.SubmitSubtask:output_type -> amux.v1.SubmitSubtaskResponse
-	153, // 287: amux.v1.AmuxTask.GetSubtask:output_type -> amux.v1.GetSubtaskResponse
-	155, // 288: amux.v1.AmuxTask.ListSubtasks:output_type -> amux.v1.ListSubtasksResponse
-	159, // 289: amux.v1.AmuxTask.PruneSubtasks:output_type -> amux.v1.PruneSubtasksResponse
-	161, // 290: amux.v1.AmuxTask.CancelSubtask:output_type -> amux.v1.CancelSubtaskResponse
-	163, // 291: amux.v1.AmuxTask.RespondSubtaskPermission:output_type -> amux.v1.RespondSubtaskPermissionResponse
-	165, // 292: amux.v1.AmuxTask.StreamSubtask:output_type -> amux.v1.SubtaskEvent
-	189, // 293: amux.v1.AmuxTask.ListAgentInstances:output_type -> amux.v1.ListAgentInstancesResponse
-	191, // 294: amux.v1.AmuxTask.GetAgentInstance:output_type -> amux.v1.GetAgentInstanceResponse
-	193, // 295: amux.v1.AmuxTask.SendAgentMessage:output_type -> amux.v1.SendAgentMessageResponse
-	195, // 296: amux.v1.AmuxTask.InterruptAgentInstance:output_type -> amux.v1.InterruptAgentInstanceResponse
-	197, // 297: amux.v1.AmuxTask.WaitAgentInstance:output_type -> amux.v1.WaitAgentInstanceResponse
-	199, // 298: amux.v1.AmuxTask.DescribeAgentInstance:output_type -> amux.v1.DescribeAgentInstanceResponse
-	201, // 299: amux.v1.AmuxTask.CleanupAgentInstance:output_type -> amux.v1.CleanupAgentInstanceResponse
-	133, // 300: amux.v1.CoordinationService.ListCollaborators:output_type -> amux.v1.ListCollaboratorsResponse
-	141, // 301: amux.v1.CoordinationService.Delegate:output_type -> amux.v1.DelegateResponse
-	143, // 302: amux.v1.CoordinationService.GetDelegation:output_type -> amux.v1.GetDelegationResponse
-	145, // 303: amux.v1.CoordinationService.WaitDelegation:output_type -> amux.v1.WaitDelegationResponse
-	147, // 304: amux.v1.CoordinationService.InterveneDelegation:output_type -> amux.v1.InterveneDelegationResponse
-	149, // 305: amux.v1.CoordinationService.CancelDelegation:output_type -> amux.v1.CancelDelegationResponse
-	227, // 306: amux.v1.RuntimeMaintenance.Maintain:output_type -> amux.v1.MaintenanceResponse
-	199, // [199:307] is the sub-list for method output_type
-	91,  // [91:199] is the sub-list for method input_type
+	247, // 181: amux.v1.AmuxTask.Coordinate:input_type -> amux.v1.CoordinateRequest
+	249, // 182: amux.v1.AmuxTask.UpdateBackgroundTask:input_type -> amux.v1.UpdateBackgroundTaskRequest
+	156, // 183: amux.v1.AmuxTask.PruneSubtasks:input_type -> amux.v1.PruneSubtasksRequest
+	160, // 184: amux.v1.AmuxTask.CancelSubtask:input_type -> amux.v1.CancelSubtaskRequest
+	162, // 185: amux.v1.AmuxTask.RespondSubtaskPermission:input_type -> amux.v1.RespondSubtaskPermissionRequest
+	164, // 186: amux.v1.AmuxTask.StreamSubtask:input_type -> amux.v1.StreamSubtaskRequest
+	188, // 187: amux.v1.AmuxTask.ListAgentInstances:input_type -> amux.v1.ListAgentInstancesRequest
+	190, // 188: amux.v1.AmuxTask.GetAgentInstance:input_type -> amux.v1.GetAgentInstanceRequest
+	192, // 189: amux.v1.AmuxTask.SendAgentMessage:input_type -> amux.v1.SendAgentMessageRequest
+	194, // 190: amux.v1.AmuxTask.InterruptAgentInstance:input_type -> amux.v1.InterruptAgentInstanceRequest
+	196, // 191: amux.v1.AmuxTask.WaitAgentInstance:input_type -> amux.v1.WaitAgentInstanceRequest
+	198, // 192: amux.v1.AmuxTask.DescribeAgentInstance:input_type -> amux.v1.DescribeAgentInstanceRequest
+	200, // 193: amux.v1.AmuxTask.CleanupAgentInstance:input_type -> amux.v1.CleanupAgentInstanceRequest
+	131, // 194: amux.v1.CoordinationService.ListCollaborators:input_type -> amux.v1.ListCollaboratorsRequest
+	140, // 195: amux.v1.CoordinationService.Delegate:input_type -> amux.v1.DelegateRequest
+	142, // 196: amux.v1.CoordinationService.GetDelegation:input_type -> amux.v1.GetDelegationRequest
+	144, // 197: amux.v1.CoordinationService.WaitDelegation:input_type -> amux.v1.WaitDelegationRequest
+	146, // 198: amux.v1.CoordinationService.InterveneDelegation:input_type -> amux.v1.InterveneDelegationRequest
+	148, // 199: amux.v1.CoordinationService.CancelDelegation:input_type -> amux.v1.CancelDelegationRequest
+	226, // 200: amux.v1.RuntimeMaintenance.Maintain:input_type -> amux.v1.MaintenanceRequest
+	231, // 201: amux.v1.Amuxlet.Cleanup:output_type -> amux.v1.CleanupResponse
+	225, // 202: amux.v1.Amuxlet.ListNativeModels:output_type -> amux.v1.ListNativeModelsResponse
+	219, // 203: amux.v1.Amuxlet.PutSessionFile:output_type -> amux.v1.SessionFileResponse
+	219, // 204: amux.v1.Amuxlet.ReadSessionArtifact:output_type -> amux.v1.SessionFileResponse
+	30,  // 205: amux.v1.Amuxlet.Run:output_type -> amux.v1.RunResponse
+	46,  // 206: amux.v1.Amuxlet.Info:output_type -> amux.v1.InfoResponse
+	44,  // 207: amux.v1.Amuxlet.List:output_type -> amux.v1.ListResponse
+	50,  // 208: amux.v1.Amuxlet.Kill:output_type -> amux.v1.KillResponse
+	30,  // 209: amux.v1.Amuxlet.Restart:output_type -> amux.v1.RunResponse
+	53,  // 210: amux.v1.Amuxlet.ChangeCwd:output_type -> amux.v1.ChangeCwdResponse
+	55,  // 211: amux.v1.Amuxlet.Sleep:output_type -> amux.v1.SleepResponse
+	30,  // 212: amux.v1.Amuxlet.Resume:output_type -> amux.v1.RunResponse
+	58,  // 213: amux.v1.Amuxlet.Prune:output_type -> amux.v1.PruneResponse
+	60,  // 214: amux.v1.Amuxlet.Interrupt:output_type -> amux.v1.InterruptResponse
+	62,  // 215: amux.v1.Amuxlet.Attach:output_type -> amux.v1.AttachEvent
+	66,  // 216: amux.v1.Amuxlet.Submit:output_type -> amux.v1.SubmitResponse
+	66,  // 217: amux.v1.Amuxlet.SteerQueued:output_type -> amux.v1.SubmitResponse
+	16,  // 218: amux.v1.Amuxlet.Goal:output_type -> amux.v1.GoalResponse
+	82,  // 219: amux.v1.Amuxlet.QueueList:output_type -> amux.v1.QueueListResponse
+	84,  // 220: amux.v1.Amuxlet.QueueClear:output_type -> amux.v1.QueueClearResponse
+	86,  // 221: amux.v1.Amuxlet.QueueCancel:output_type -> amux.v1.QueueCancelResponse
+	64,  // 222: amux.v1.Amuxlet.RespondPermission:output_type -> amux.v1.RespondPermissionResponse
+	74,  // 223: amux.v1.Amuxlet.GetLocalExpertAuthoringTurn:output_type -> amux.v1.LocalExpertAuthoringTurnResponse
+	237, // 224: amux.v1.Amuxlet.GetTurnResult:output_type -> amux.v1.GetTurnResultResponse
+	187, // 225: amux.v1.Amuxlet.RevokePrincipalLaunches:output_type -> amux.v1.RevokePrincipalLaunchesResponse
+	231, // 226: amux.v1.Amuxd.Cleanup:output_type -> amux.v1.CleanupResponse
+	235, // 227: amux.v1.Amuxd.ConsoleManagement:output_type -> amux.v1.ConsoleManagementResponse
+	221, // 228: amux.v1.Amuxd.ProxyModel:output_type -> amux.v1.ProxyModelChunk
+	30,  // 229: amux.v1.Amuxd.Run:output_type -> amux.v1.RunResponse
+	48,  // 230: amux.v1.Amuxd.Info:output_type -> amux.v1.HubInfoResponse
+	99,  // 231: amux.v1.Amuxd.ListTargets:output_type -> amux.v1.ListTargetsResponse
+	101, // 232: amux.v1.Amuxd.FeishuStatus:output_type -> amux.v1.FeishuStatusResponse
+	104, // 233: amux.v1.Amuxd.FeishuBindings:output_type -> amux.v1.FeishuBindingsResponse
+	107, // 234: amux.v1.Amuxd.FeishuBots:output_type -> amux.v1.FeishuBotsResponse
+	233, // 235: amux.v1.Amuxd.SendFeishuMessage:output_type -> amux.v1.SendFeishuMessageResponse
+	112, // 236: amux.v1.Amuxd.FeishuBotSessionStatus:output_type -> amux.v1.FeishuBotSessionStatusResponse
+	112, // 237: amux.v1.Amuxd.FeishuBotSessionBind:output_type -> amux.v1.FeishuBotSessionStatusResponse
+	112, // 238: amux.v1.Amuxd.FeishuBotSessionOff:output_type -> amux.v1.FeishuBotSessionStatusResponse
+	116, // 239: amux.v1.Amuxd.FeishuContextExplain:output_type -> amux.v1.FeishuContextExplainResponse
+	50,  // 240: amux.v1.Amuxd.Kill:output_type -> amux.v1.KillResponse
+	30,  // 241: amux.v1.Amuxd.Restart:output_type -> amux.v1.RunResponse
+	53,  // 242: amux.v1.Amuxd.ChangeCwd:output_type -> amux.v1.ChangeCwdResponse
+	55,  // 243: amux.v1.Amuxd.Sleep:output_type -> amux.v1.SleepResponse
+	30,  // 244: amux.v1.Amuxd.Resume:output_type -> amux.v1.RunResponse
+	58,  // 245: amux.v1.Amuxd.Prune:output_type -> amux.v1.PruneResponse
+	60,  // 246: amux.v1.Amuxd.Interrupt:output_type -> amux.v1.InterruptResponse
+	62,  // 247: amux.v1.Amuxd.Attach:output_type -> amux.v1.AttachEvent
+	66,  // 248: amux.v1.Amuxd.Submit:output_type -> amux.v1.SubmitResponse
+	16,  // 249: amux.v1.Amuxd.Goal:output_type -> amux.v1.GoalResponse
+	82,  // 250: amux.v1.Amuxd.QueueList:output_type -> amux.v1.QueueListResponse
+	84,  // 251: amux.v1.Amuxd.QueueClear:output_type -> amux.v1.QueueClearResponse
+	86,  // 252: amux.v1.Amuxd.QueueCancel:output_type -> amux.v1.QueueCancelResponse
+	64,  // 253: amux.v1.Amuxd.RespondPermission:output_type -> amux.v1.RespondPermissionResponse
+	205, // 254: amux.v1.Amuxd.CreateSchedule:output_type -> amux.v1.CreateScheduleResponse
+	207, // 255: amux.v1.Amuxd.ListSchedules:output_type -> amux.v1.ListSchedulesResponse
+	209, // 256: amux.v1.Amuxd.GetSchedule:output_type -> amux.v1.GetScheduleResponse
+	211, // 257: amux.v1.Amuxd.DeleteSchedule:output_type -> amux.v1.DeleteScheduleResponse
+	213, // 258: amux.v1.Amuxd.UpdateSchedule:output_type -> amux.v1.UpdateScheduleResponse
+	215, // 259: amux.v1.Amuxd.SetScheduleEnabled:output_type -> amux.v1.SetScheduleEnabledResponse
+	217, // 260: amux.v1.Amuxd.TriggerSchedule:output_type -> amux.v1.TriggerScheduleResponse
+	246, // 261: amux.v1.Amuxd.GetTurnResult:output_type -> amux.v1.AmuxdGetTurnResultResponse
+	32,  // 262: amux.v1.Amuxd.MaterializeCredential:output_type -> amux.v1.MaterializeCredentialResponse
+	36,  // 263: amux.v1.Amuxd.SetCredential:output_type -> amux.v1.CredentialProfileMetadata
+	36,  // 264: amux.v1.Amuxd.GetCredential:output_type -> amux.v1.CredentialProfileMetadata
+	37,  // 265: amux.v1.Amuxd.ListCredentials:output_type -> amux.v1.ListCredentialsResponse
+	169, // 266: amux.v1.Amuxd.CreatePrincipal:output_type -> amux.v1.PrincipalResponse
+	174, // 267: amux.v1.Amuxd.ListPrincipals:output_type -> amux.v1.ListPrincipalsResponse
+	173, // 268: amux.v1.Amuxd.ListPrincipalAliases:output_type -> amux.v1.ListPrincipalAliasesResponse
+	169, // 269: amux.v1.Amuxd.DisablePrincipal:output_type -> amux.v1.PrincipalResponse
+	169, // 270: amux.v1.Amuxd.BindPrincipalAlias:output_type -> amux.v1.PrincipalResponse
+	178, // 271: amux.v1.Amuxd.GrantPrincipalDelegation:output_type -> amux.v1.GrantPrincipalDelegationResponse
+	181, // 272: amux.v1.Amuxd.RevokePrincipalDelegation:output_type -> amux.v1.EmptyResponse
+	181, // 273: amux.v1.Amuxd.GrantServicePrincipalMember:output_type -> amux.v1.EmptyResponse
+	181, // 274: amux.v1.Amuxd.RevokeServicePrincipalMember:output_type -> amux.v1.EmptyResponse
+	183, // 275: amux.v1.Amuxd.CreatePrincipalEnrollment:output_type -> amux.v1.CreatePrincipalEnrollmentResponse
+	185, // 276: amux.v1.Amuxd.GetIsolationStatus:output_type -> amux.v1.GetIsolationStatusResponse
+	26,  // 277: amux.v1.Amuxd.ListAgentProfiles:output_type -> amux.v1.ListAgentProfilesResponse
+	28,  // 278: amux.v1.Amuxd.GetAgentProfile:output_type -> amux.v1.GetAgentProfileResponse
+	77,  // 279: amux.v1.Amuxd.ReadLocalExpert:output_type -> amux.v1.ReadLocalExpertResponse
+	79,  // 280: amux.v1.Amuxd.ChangeLocalExpert:output_type -> amux.v1.ChangeLocalExpertResponse
+	3,   // 281: amux.v1.Amuxd.GetMemoryBinding:output_type -> amux.v1.MemoryBindingResponse
+	6,   // 282: amux.v1.Amuxd.MemorySearch:output_type -> amux.v1.MemorySearchResponse
+	8,   // 283: amux.v1.Amuxd.MemoryGet:output_type -> amux.v1.MemoryDocument
+	10,  // 284: amux.v1.Amuxd.MemoryUpsert:output_type -> amux.v1.MemoryWriteResponse
+	12,  // 285: amux.v1.Amuxd.MemoryForget:output_type -> amux.v1.MemoryForgetResponse
+	88,  // 286: amux.v1.Amuxd.Tunnel:output_type -> amux.v1.TunnelMsg
+	69,  // 287: amux.v1.AmuxTask.ResolveParentTurn:output_type -> amux.v1.ActiveTurnResponse
+	151, // 288: amux.v1.AmuxTask.SubmitSubtask:output_type -> amux.v1.SubmitSubtaskResponse
+	153, // 289: amux.v1.AmuxTask.GetSubtask:output_type -> amux.v1.GetSubtaskResponse
+	155, // 290: amux.v1.AmuxTask.ListSubtasks:output_type -> amux.v1.ListSubtasksResponse
+	248, // 291: amux.v1.AmuxTask.Coordinate:output_type -> amux.v1.CoordinateResponse
+	250, // 292: amux.v1.AmuxTask.UpdateBackgroundTask:output_type -> amux.v1.UpdateBackgroundTaskResponse
+	159, // 293: amux.v1.AmuxTask.PruneSubtasks:output_type -> amux.v1.PruneSubtasksResponse
+	161, // 294: amux.v1.AmuxTask.CancelSubtask:output_type -> amux.v1.CancelSubtaskResponse
+	163, // 295: amux.v1.AmuxTask.RespondSubtaskPermission:output_type -> amux.v1.RespondSubtaskPermissionResponse
+	165, // 296: amux.v1.AmuxTask.StreamSubtask:output_type -> amux.v1.SubtaskEvent
+	189, // 297: amux.v1.AmuxTask.ListAgentInstances:output_type -> amux.v1.ListAgentInstancesResponse
+	191, // 298: amux.v1.AmuxTask.GetAgentInstance:output_type -> amux.v1.GetAgentInstanceResponse
+	193, // 299: amux.v1.AmuxTask.SendAgentMessage:output_type -> amux.v1.SendAgentMessageResponse
+	195, // 300: amux.v1.AmuxTask.InterruptAgentInstance:output_type -> amux.v1.InterruptAgentInstanceResponse
+	197, // 301: amux.v1.AmuxTask.WaitAgentInstance:output_type -> amux.v1.WaitAgentInstanceResponse
+	199, // 302: amux.v1.AmuxTask.DescribeAgentInstance:output_type -> amux.v1.DescribeAgentInstanceResponse
+	201, // 303: amux.v1.AmuxTask.CleanupAgentInstance:output_type -> amux.v1.CleanupAgentInstanceResponse
+	133, // 304: amux.v1.CoordinationService.ListCollaborators:output_type -> amux.v1.ListCollaboratorsResponse
+	141, // 305: amux.v1.CoordinationService.Delegate:output_type -> amux.v1.DelegateResponse
+	143, // 306: amux.v1.CoordinationService.GetDelegation:output_type -> amux.v1.GetDelegationResponse
+	145, // 307: amux.v1.CoordinationService.WaitDelegation:output_type -> amux.v1.WaitDelegationResponse
+	147, // 308: amux.v1.CoordinationService.InterveneDelegation:output_type -> amux.v1.InterveneDelegationResponse
+	149, // 309: amux.v1.CoordinationService.CancelDelegation:output_type -> amux.v1.CancelDelegationResponse
+	227, // 310: amux.v1.RuntimeMaintenance.Maintain:output_type -> amux.v1.MaintenanceResponse
+	201, // [201:311] is the sub-list for method output_type
+	91,  // [91:201] is the sub-list for method input_type
 	91,  // [91:91] is the sub-list for extension type_name
 	91,  // [91:91] is the sub-list for extension extendee
 	0,   // [0:91] is the sub-list for field type_name
@@ -19501,7 +19856,7 @@ func file_amux_v1_amux_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_amux_v1_amux_proto_rawDesc), len(file_amux_v1_amux_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   256,
+			NumMessages:   260,
 			NumExtensions: 0,
 			NumServices:   5,
 		},

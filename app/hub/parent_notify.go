@@ -41,10 +41,11 @@ const (
 // ends while amuxd is down, or is failed by a runtime restart, is still
 // reported once after amuxd comes back.
 type parentNotifier struct {
-	mu        sync.Mutex
-	watching  map[string]struct{}
-	delivered map[string]time.Time
-	pending   map[string]parentNotifyPending
+	dependents map[string]dependency
+	mu         sync.Mutex
+	watching   map[string]struct{}
+	delivered  map[string]time.Time
+	pending    map[string]parentNotifyPending
 	// storePath is the JSON state file; empty keeps state in memory only.
 	storePath string
 	// enabled overrides the live steer_foreground switch in tests.
@@ -58,8 +59,9 @@ type parentNotifyPending struct {
 }
 
 type parentNotifyState struct {
-	Pending   map[string]parentNotifyPending `json:"pending,omitempty"`
-	Delivered map[string]time.Time           `json:"delivered,omitempty"`
+	Dependents map[string]dependency          `json:"dependents,omitempty"`
+	Pending    map[string]parentNotifyPending `json:"pending,omitempty"`
+	Delivered  map[string]time.Time           `json:"delivered,omitempty"`
 }
 
 func newPersistentParentNotifier(path string) *parentNotifier {
@@ -83,6 +85,7 @@ func (n *parentNotifier) load() {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.dependents = st.Dependents
 	n.pending = st.Pending
 	n.delivered = st.Delivered
 	cutoff := time.Now().Add(-parentNotifyDeliveredTTL)
@@ -98,7 +101,7 @@ func (n *parentNotifier) saveLocked() {
 	if n.storePath == "" {
 		return
 	}
-	data, err := json.Marshal(parentNotifyState{Pending: n.pending, Delivered: n.delivered})
+	data, err := json.Marshal(parentNotifyState{Dependents: n.dependents, Pending: n.pending, Delivered: n.delivered})
 	if err != nil {
 		return
 	}
@@ -132,6 +135,12 @@ func (n *parentNotifier) removePending(taskID string) {
 	}
 	delete(n.pending, taskID)
 	n.saveLocked()
+}
+
+func (n *parentNotifier) matchesPending(id, parent string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return parent != "" && n.pending[id].ParentSessionID == parent
 }
 
 func (n *parentNotifier) pendingTasks() map[string]parentNotifyPending {
@@ -209,12 +218,13 @@ func (n *parentNotifier) releaseDelivery(run *task.TaskRun) {
 }
 
 // watchForParentNotify starts the completion watcher for one submitted task.
-func (r *taskRouter) watchForParentNotify(spec task.Spec, taskID string) {
+func (r *taskRouter) watchForParentNotify(spec task.Spec, taskID string) bool {
 	if r == nil || r.parentNotify == nil || taskID == "" || !shouldNotifyParent(spec) || !r.parentNotify.isEnabled() {
-		return
+		return false
 	}
 	r.parentNotify.addPending(taskID, spec.ParentSessionID)
 	r.startParentNotifyWatch(taskID, parentNotifyMaxWatch)
+	return true
 }
 
 // resumeParentNotify restarts watches persisted before an amuxd restart. A
@@ -250,7 +260,9 @@ func (r *taskRouter) startParentNotifyWatch(taskID string, maxWatch time.Duratio
 			}
 			return
 		}
-		r.deliverParentNotify(ctx, run)
+		if r.parentNotify.matchesPending(taskID, run.ParentSessionID) {
+			r.deliverParentNotify(ctx, run)
+		}
 		r.parentNotify.removePending(taskID)
 	}()
 }
@@ -307,7 +319,7 @@ func (r *taskRouter) readTaskRun(ctx context.Context, taskID string) (*task.Task
 		return nil, false
 	}
 	var run task.TaskRun
-	if err := json.Unmarshal(out.TaskJson, &run); err != nil || run.ID == "" {
+	if err := json.Unmarshal(out.TaskJson, &run); err != nil || run.ID != taskID {
 		return nil, false
 	}
 	return &run, true
@@ -354,6 +366,10 @@ func (r *taskRouter) submitParentNotify(ctx context.Context, run *task.TaskRun, 
 		logger.Debug().Msg("hub: parent completion notify waiting (parent session not visible)")
 		return true, fmt.Errorf("parent session not visible")
 	}
+	if parent.Archived {
+		logger.Debug().Msg("hub: parent completion notify skipped (parent archived)")
+		return false, nil
+	}
 	if strings.TrimSpace(parent.OwnerTaskID) != "" {
 		// The parent is itself a task's child session: its run is bound to
 		// one turn, so an extra queued turn there would outlive the task.
@@ -366,10 +382,12 @@ func (r *taskRouter) submitParentNotify(ctx context.Context, run *task.TaskRun, 
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	_, err := r.hub.Route(sendCtx, parent.TargetID, "Submit", &pb.SubmitRequest{
-		Name:   parent.SessionName,
-		Text:   parentNotifyText(run),
-		Source: parentNotifySource,
-		Async:  true,
+		Name:              parent.SessionName,
+		ExpectedSessionId: parent.SessionID,
+		Text:              parentNotifyText(run),
+		CompletedTaskId:   run.ID,
+		Source:            parentNotifySource,
+		Async:             true,
 	})
 	if err != nil {
 		r.parentNotify.releaseDelivery(run)

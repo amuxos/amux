@@ -10,7 +10,7 @@ import (
 	"github.com/amuxos/amux/internal/config"
 )
 
-func TestForegroundInstructionsOffByDefault(t *testing.T) {
+func TestForegroundInstructionsExplicitlyOff(t *testing.T) {
 	t.Parallel()
 	b := &Bridge{}
 	chat := &LarkChat{BridgeId: "b1", RootMsgID: singletonStreamKey("b1"), TargetID: "t", SessionName: "s"}
@@ -54,7 +54,7 @@ func TestForegroundProtocolContent(t *testing.T) {
 	if n := len([]rune(text)); n >= 300 {
 		t.Fatalf("protocol too long: %d runes", n)
 	}
-	for _, want := range []string{"自行判断", "另起一段", "自然语言", "不要复述", "由你决定"} {
+	for _, want := range []string{"coordination receipt", "不能再次提交", "amux.coordinate", "歧义先问", "进度只读", "自然语言", "不要复述"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("protocol lacks %q", want)
 		}
@@ -90,6 +90,10 @@ func TestSteerForegroundConfigDefaultOff(t *testing.T) {
 	viper.Set(config.FeishuSteerForegroundKey, nil)
 	if config.GetBridgeFeishuSteerForeground() {
 		t.Fatal("steer_foreground must default off")
+	}
+	viper.Set(config.FeishuSteerForegroundKey, false)
+	if config.GetBridgeFeishuSteerForeground() {
+		t.Fatal("explicit false ignored")
 	}
 	viper.Set(config.FeishuSteerForegroundKey, true)
 	if !config.GetBridgeFeishuSteerForeground() {

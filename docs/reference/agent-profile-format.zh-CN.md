@@ -19,6 +19,7 @@ manifest 必须包含 `schema_version: "v2"`、非空 `pack_namespace` 和非空
 
 | 字段 | 含义 |
 | --- | --- |
+| `routing.mode` | v2 清单中的可选字段。`auto` 自动选择，`preferred` 优先当前专家，`fixed` 限制新工作只能交给当前专家。已有任务复用原实例。通用助手默认 `auto`，其他专家默认 `preferred`。 |
 | `description` | 专家用途说明，内置专家也从这里读取。 |
 | `instructions` | 有序指令文件路径。 |
 | `skills` | Pack 提供的 Skill 名称。 |

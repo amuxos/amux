@@ -52,6 +52,7 @@ type taskScheduler interface {
 // in-process). amuxd is the task-truth (the placement index); the amuxlet is the
 // session-truth.
 type taskRouter struct {
+	decisions            decisionBook
 	scheduledFeishuBotID func(int64) (string, error)
 	pb.UnimplementedAmuxTaskServer
 	hub                 taskRouterHub
@@ -96,7 +97,6 @@ func newTaskRouter(hub taskRouterHub, sched taskScheduler, index *taskIndex, ins
 			return agentprofile.ResolveTaskSpec(spec, agentprofile.DefaultPackRegistryPath())
 		},
 		credentialProvider: defaultHubCredentialProvider,
-		parentNotify:       &parentNotifier{},
 	}
 }
 
@@ -275,6 +275,9 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 		if !active.GetActive() || strings.TrimSpace(active.GetTurnId()) == "" {
 			return nil, status.Error(codes.FailedPrecondition, "parent session has no active turn")
 		}
+		if err := checkDecisionTurn(ctx, active.GetTurnId()); err != nil {
+			return nil, err
+		}
 		spec.ParentTurnID = active.GetTurnId()
 		parentEngine = strings.TrimSpace(submitParent.AgentType)
 		spec.ParentRuntime = parentEngine
@@ -290,6 +293,14 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 			return nil, status.Errorf(codes.InvalidArgument, "resolve agent profile: %v", err)
 		}
 		r.inheritParentExecution(&spec, pristine, parentEngine, parentModel, parentVariant, parentEffort)
+	}
+	// The model can choose task_submit after an earlier one-off task. Keep an
+	// unspecified interactive assignment addressable just like instance_spawn.
+	if req.GetPreferPersistent() && !trustedScheduledIdentity && hasSubmitParent && submitParent.OwnerTaskID == "" &&
+		spec.Mode == "" && spec.AgentInstanceID == "" && shouldNotifyParent(spec) && r.parentNotify != nil &&
+		r.parentNotify.isEnabled() && !agentprofile.IsManagedEvaluationProfileRef(spec.ResolvedProfile.GetRef()) {
+		spec.Mode = task.ModePersistent
+		spec.AgentInstanceID = "agent-" + uuid.NewString()
 	}
 	if err := validateManagedEvaluationTask(spec, false); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
@@ -329,6 +340,15 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 	if spec.Mode == task.ModePersistent && spec.AgentInstanceID != "" && r.instances != nil {
 		unlock := r.lockInstanceSubmit(spec.AgentInstanceID)
 		defer unlock()
+		// An explicit instance handle must not transfer another conversation's
+		// workspace or owner, even when two first submissions race.
+		if in, err := r.instances.Get(spec.AgentInstanceID); err == nil && in.OwnerSessionID != spec.ParentSessionID {
+			return nil, status.Error(codes.PermissionDenied, "persistent instance parent mismatch")
+		} else if err == nil && in.OwnerSessionID != "" && in.Status == agentinstance.StatusArchived {
+			return nil, status.Error(codes.FailedPrecondition, "persistent instance is archived")
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, status.Errorf(codes.Internal, "load instance owner: %v", err)
+		}
 		rollbackIdentity, err := r.claimPersistentInstanceIdentity(spec)
 		if err != nil {
 			return nil, err
@@ -344,16 +364,23 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 		markIdentityAccepted = func() { identityAccepted = true }
 	}
 
-	// Resolve a sticky target for persistent agent instances: route a follow-up
-	// task back to the target hosting the instance's durable environment. The
-	// scheduler still runs Reserve -> Commit admission on the chosen target, so
-	// capacity semantics are unchanged; sticky only biases the placement.
+	// Session-owned instances must resume on the Runtime that owns their
+	// workspace and child session. A soft preference could fork their history
+	// on another machine when the original Runtime is full.
 	schedReq, err := r.scheduleRequestFromSpec(ctx, spec)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
 	if spec.Mode == task.ModePersistent && spec.AgentInstanceID != "" {
-		schedReq.StickyTargetID = r.resolveStickyTarget(spec.AgentInstanceID)
+		target := r.resolveStickyTarget(spec.AgentInstanceID)
+		if target != "" && hasSubmitParent {
+			if schedReq.RequiredTargetID != "" && schedReq.RequiredTargetID != target {
+				return nil, status.Error(codes.FailedPrecondition, "instance and principal targets differ")
+			}
+			schedReq.RequiredTargetID = target
+		} else {
+			schedReq.StickyTargetID = target
+		}
 	}
 
 	placement, err := r.acquireTaskPlacement(schedReq, spec.ExecutionIdentity)
@@ -389,9 +416,9 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 	// rather than fail the user's submit.
 	_ = r.sched.Commit(placement)
 
-	if id := taskIDFromJSON(out.TaskJson); id != "" {
+	id := taskIDFromJSON(out.TaskJson)
+	if id != "" {
 		r.index.put(id, taskPlacement{TargetID: placement.TargetID, ReservationId: placement.ReservationId, ParentSessionID: spec.ParentSessionID, AgentInstanceID: spec.AgentInstanceID})
-		r.watchForParentNotify(spec, id)
 	}
 
 	// Record (or refresh) the durable agent instance so a later follow-up task
@@ -402,6 +429,7 @@ func (r *taskRouter) SubmitSubtask(ctx context.Context, req *pb.SubmitSubtaskReq
 	if spec.Mode == task.ModePersistent && spec.AgentInstanceID != "" {
 		r.recordPersistentInstance(spec, placement.TargetID)
 	}
+	out.ParentNoticeScheduled = r.watchForParentNotify(spec, id)
 	return out, nil
 }
 
@@ -466,6 +494,8 @@ func taskIdentityDecisionError(decision executionauth.Decision, hasParent bool, 
 }
 
 type parentSessionContext struct {
+	Profile     string
+	Archived    bool
 	TargetID    string
 	SessionID   string
 	SessionName string
@@ -489,7 +519,7 @@ func (r *taskRouter) parentSession(sessionID string) (parentSessionContext, bool
 				if identity.IdentityMode == "" {
 					identity = principal.LegacyHostIdentity(principal.SourceMCP)
 				}
-				return parentSessionContext{TargetID: target.Id, SessionID: sess.Id, SessionName: sess.Name, OwnerTaskID: sess.OwnerTaskId, AgentType: strings.TrimSpace(sess.GetAgentType()), Identity: identity}, true
+				return parentSessionContext{Profile: sess.GetAgentProfile(), Archived: sess.GetState() == "archived", TargetID: target.Id, SessionID: sess.Id, SessionName: sess.Name, OwnerTaskID: sess.OwnerTaskId, AgentType: strings.TrimSpace(sess.GetAgentType()), Identity: identity}, true
 			}
 		}
 	}
@@ -674,12 +704,22 @@ func (r *taskRouter) ReclaimInstancesForOwner(ownerSessionID string) {
 		if in.Status == agentinstance.StatusArchived {
 			continue
 		}
-		if _, err := r.instances.UpdateStatus(in.ID, agentinstance.StatusArchived); err != nil {
-			fmt.Fprintf(os.Stderr, "hub: archive instance %s: %v\n", in.ID, err)
-			continue
-		}
-		r.cleanupInstanceOnTarget(context.Background(), in.ID, in.TargetID)
+		r.retireOwnedInstance(ownerSessionID, in.ID)
 	}
+}
+
+func (r *taskRouter) retireOwnedInstance(owner, id string) {
+	unlock := r.lockInstanceSubmit(id)
+	defer unlock()
+	in, err := r.instances.Get(id)
+	if err != nil || in.OwnerSessionID != owner || in.Status == agentinstance.StatusArchived {
+		return
+	}
+	if _, err := r.instances.UpdateStatus(in.ID, agentinstance.StatusArchived); err != nil {
+		fmt.Fprintf(os.Stderr, "hub: archive instance %s: %v\n", in.ID, err)
+		return
+	}
+	r.cleanupInstanceOnTarget(context.Background(), in.ID, in.TargetID)
 }
 
 // cleanupInstanceOnTarget asks the hosting amuxlet to destroy the instance's
@@ -745,13 +785,24 @@ func (r *taskRouter) getSubtaskForControlPlane(ctx context.Context, id string) (
 // amuxd restart dropped the in-memory index).
 func (r *taskRouter) ListSubtasks(ctx context.Context, req *pb.ListSubtasksRequest) (*pb.ListSubtasksResponse, error) {
 	out := &pb.ListSubtasksResponse{}
+	method := pb.TaskMethodList
+	parent := req.GetBackgroundParentSessionId()
+	if parent != "" {
+		if req.GetStatisticsSinceUnix() != 0 {
+			return nil, status.Error(codes.InvalidArgument, "incompatible list filters")
+		}
+		if _, err := r.backgroundParent(ctx, parent); err != nil {
+			return nil, err
+		}
+		method = pb.TaskMethodBackgroundList
+	}
 	targets := r.hub.ListTargets()
-	if req.GetStatisticsSinceUnix() > 0 {
+	if parent != "" || req.GetStatisticsSinceUnix() > 0 {
 		out.ConnectedRuntimes = int32(len(targets))
 		out.ReportingRuntimes = new(int32)
 	}
 	for _, t := range targets {
-		resp, err := r.hub.Route(ctx, t.Id, pb.TaskMethodList, req)
+		resp, err := r.hub.Route(ctx, t.Id, method, req)
 		if err != nil {
 			continue // a runtime that can't answer (no task plane / transient) is skipped
 		}
@@ -763,6 +814,12 @@ func (r *taskRouter) ListSubtasks(ctx context.Context, req *pb.ListSubtasksReque
 			(*out.ReportingRuntimes)++
 		}
 		for _, tj := range lr.TasksJson {
+			if parent != "" {
+				var row task.BackgroundRun
+				if json.Unmarshal(tj, &row) != nil || row.ID == "" || row.ParentSessionID != parent || row.AgentInstanceID == "" {
+					return nil, status.Error(codes.Internal, "invalid background task projection")
+				}
+			}
 			out.TasksJson = append(out.TasksJson, tj)
 			if id, parent := taskRefFromJSON(tj); id != "" {
 				// Don't clobber a Submit-recorded entry (which has the reservation id).
@@ -1553,6 +1610,9 @@ func (r *taskRouter) acquireTaskPlacement(req registry.ScheduleRequest, identity
 	}
 	if err != nil {
 		return nil, err
+	}
+	if req.AgentInstanceID != "" && req.RequiredTargetID != "" && req.RequiredTargetID != home {
+		return nil, registry.ErrNoMatchingRuntime
 	}
 	req.RequiredTargetID = home
 	return r.sched.Acquire(req)

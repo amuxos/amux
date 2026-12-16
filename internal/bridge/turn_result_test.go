@@ -80,3 +80,27 @@ func TestBridgeTurnResultRecorderEndToEndWithStore(t *testing.T) {
 	}
 	_ = context.Background()
 }
+
+func TestConfirmedParentReplyRequiresDeliveryIdentityAndExactText(t *testing.T) {
+	chat := &LarkChat{BridgeId: "bot", ChatID: "chat", ThreadID: "thread", RootMsgID: "root"}
+	confirmed := replyDeliveryCard{Kind: "primary", MessageID: "om_done", Finished: true}
+	for _, bad := range []replyDeliveryReceipt{
+		{}, {Cards: []replyDeliveryCard{confirmed}, Superseded: true},
+		{Cards: []replyDeliveryCard{confirmed, {Kind: "continuation"}}},
+		{Cards: []replyDeliveryCard{confirmed}, FailedAttempts: 1},
+	} {
+		if confirmedParentReply(chat, "parent", 1, "result", bad).matches(chat, "parent", 2, "result") {
+			t.Fatal("unverified delivery hidden")
+		}
+	}
+	p := confirmedParentReply(chat, "parent", 1, "result", replyDeliveryReceipt{Cards: []replyDeliveryCard{confirmed}})
+	if !p.matches(chat, "parent", 2, "result") || p.matches(chat, "other", 2, "result") ||
+		p.matches(chat, "parent", 3, "result") || p.matches(chat, "parent", 2, "result updated") ||
+		p.matches(chat, "", 2, "result") {
+		t.Fatal("wrong report identity")
+	}
+	chat.ThreadID = "elsewhere"
+	if p.matches(chat, "parent", 2, "result") {
+		t.Fatal("suppressed another thread")
+	}
+}

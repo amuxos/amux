@@ -2946,7 +2946,7 @@
     "other": "前台/后台分工与中途注入（实验）"
   },
   "management.steer.foreground.description": {
-    "other": "飞书话题/单例会话作为前台：长任务委派给后台 Agent；执行中追加的消息直接注入当前回合，而不是打断重来。默认关闭。"
+    "other": "默认开启。多项长任务可并行处理，期间可随时提问或指定一项续办。忙时补充优先注入当前轮，明确不支持时排队。"
   },
   "management.steer.foreground.currently.on": {
     "other": "当前状态：已开启"

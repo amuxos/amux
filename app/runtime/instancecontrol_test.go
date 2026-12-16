@@ -633,3 +633,49 @@ func TestInstanceInterruptCancelsOwnerTaskAndPreservesSleepingChild(t *testing.T
 		t.Fatal("missing cancelling lifecycle event")
 	}
 }
+
+func TestArchiveCancelledSleepingChildRequiresArchivedLocalOwner(t *testing.T) {
+	ctrl, mgr, _ := newTestController(t)
+	mem := task.NewMemStore()
+	r, err := task.NewRunner(task.Options{Store: mem, Control: ctrl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := mgr.Create("owner", "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := ctrl.CreateChild(t.Context(), task.ChildSpec{TaskID: "run", OwnerTaskId: "run", AgentType: "claude", InstanceID: "instance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := child.(*childSession).sess
+	if err := child.SetSleeping("task-terminal:cancelled"); err != nil {
+		t.Fatal(err)
+	}
+	run := &task.TaskRun{ID: "run", Mode: task.ModePersistent, Status: task.StatusCancelled, AgentInstanceID: "instance", ChildSessionId: sess.ID, ParentSessionID: owner.ID, TargetID: ctrl.TargetID()}
+	check := func(want session.State) {
+		t.Helper()
+		if err := mem.Save(run); err != nil {
+			t.Fatal(err)
+		}
+		ctrl.archiveCancelledChildren(r)
+		if sess.StateSnapshot() != want {
+			t.Fatalf("child state %s, want %s", sess.StateSnapshot(), want)
+		}
+	}
+	check(session.StateSleeping)
+	if err := mgr.SetState(owner, session.StateArchived); err != nil {
+		t.Fatal(err)
+	}
+	run.AgentInstanceID = "wrong"
+	check(session.StateSleeping)
+	run.AgentInstanceID = "instance"
+	run.ChildSessionId = "wrong"
+	check(session.StateSleeping)
+	run.ChildSessionId = sess.ID
+	run.ParentSessionID = "missing"
+	check(session.StateSleeping)
+	run.ParentSessionID = owner.ID
+	check(session.StateArchived)
+}

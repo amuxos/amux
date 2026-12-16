@@ -1,6 +1,21 @@
 package task
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/amuxos/amux/internal/i18n"
+)
+
+// executionPrompt leaves the stored assignment untouched and gives workers
+// the same contract even on engines without a system-instruction surface.
+func executionPrompt(spec Spec, injectEnvelope bool) string {
+	text := spec.Task
+	if spec.Mode == ModePersistent && spec.ParentSessionID != "" && !spec.Blocking {
+		guidance := taskCatalog.Text("background_execution")
+		text += "\n\n<amux-background>\n" + guidance.For(i18n.English) + "\n" + guidance.For(i18n.Chinese) + "\n</amux-background>"
+	}
+	return childPrompt(text, injectEnvelope)
+}
 
 // childPrompt wraps a task's prompt with the fallback result-envelope contract
 // when injectEnvelope is true.

@@ -143,7 +143,16 @@ func (s *Session) submitCorrelatedTurn(
 		handoff := ""
 		if control == "" {
 			var prepareErr error
-			dispatchedInput, handoff, prepareErr = s.prepareCorrelatedInputLocked(input)
+			routed := input.forTurn(ctx, turn.Ref().ID)
+			if input.Coordinate != nil {
+				s.turnMu.Lock()
+				stale := s.canonicalTurn != turn || s.canonicalInterruptedTurn == turn.Ref().ID
+				s.turnMu.Unlock()
+				if stale {
+					return context.Canceled
+				}
+			}
+			dispatchedInput, handoff, prepareErr = s.prepareCorrelatedInputLocked(routed)
 			if prepareErr != nil {
 				return prepareErr
 			}

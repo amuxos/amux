@@ -18,7 +18,12 @@ import (
 // so a CLI test can assert exactly what `amux task submit` sends to the control
 // plane.
 type captureTaskClient struct {
+	coordinateReq    *pb.CoordinateRequest
+	backgroundReq    *pb.UpdateBackgroundTaskRequest
+	listReq          *pb.ListSubtasksRequest
+	listResp         *pb.ListSubtasksResponse
 	specJSON         []byte
+	preferPersistent bool
 	listed           bool
 	pruneReq         *pb.PruneSubtasksRequest
 	pruneResp        *pb.PruneSubtasksResponse
@@ -43,6 +48,7 @@ func (c *captureTaskClient) ResolveParentTurn(context.Context, *pb.ActiveTurnReq
 
 func (c *captureTaskClient) SubmitSubtask(_ context.Context, in *pb.SubmitSubtaskRequest, _ ...grpc.CallOption) (*pb.SubmitSubtaskResponse, error) {
 	c.specJSON = in.SpecJson
+	c.preferPersistent = in.GetPreferPersistent()
 	return &pb.SubmitSubtaskResponse{TaskJson: []byte(`{"id":"t1","status":"pending"}`)}, nil
 }
 
@@ -50,8 +56,22 @@ func (c *captureTaskClient) GetSubtask(context.Context, *pb.GetSubtaskRequest, .
 	return c.getResp, c.getErr
 }
 
-func (c *captureTaskClient) ListSubtasks(context.Context, *pb.ListSubtasksRequest, ...grpc.CallOption) (*pb.ListSubtasksResponse, error) {
+func (c *captureTaskClient) Coordinate(_ context.Context, req *pb.CoordinateRequest, _ ...grpc.CallOption) (*pb.CoordinateResponse, error) {
+	c.coordinateReq = req
+	return &pb.CoordinateResponse{ReceiptJson: []byte("[]")}, nil
+}
+
+func (c *captureTaskClient) UpdateBackgroundTask(_ context.Context, req *pb.UpdateBackgroundTaskRequest, _ ...grpc.CallOption) (*pb.UpdateBackgroundTaskResponse, error) {
+	c.backgroundReq = req
+	return &pb.UpdateBackgroundTaskResponse{AgentInstanceId: "instance", TaskId: "next", Delivery: "submitted"}, nil
+}
+
+func (c *captureTaskClient) ListSubtasks(_ context.Context, req *pb.ListSubtasksRequest, _ ...grpc.CallOption) (*pb.ListSubtasksResponse, error) {
+	c.listReq = req
 	c.listed = true
+	if c.listResp != nil {
+		return c.listResp, nil
+	}
 	return &pb.ListSubtasksResponse{}, nil
 }
 

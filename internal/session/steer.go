@@ -68,16 +68,14 @@ func FrameSteerText(source, text string) string {
 			"若为追加，请在合适的时机一并完成。完成后在最终结果中说明你如何处理了这条消息。]\n\n" + text
 	default:
 		return "[amux 提示：以下消息是用户在你执行当前任务的过程中追加发送的（经 amux 注入当前回合，不是工具输出）。" +
-			"请自行判断它是在纠正/调整正在进行的工作，还是追加一个新任务：若为纠正，请在保留已完成进度的基础上调整，不要从头重做；" +
-			"若为追加，请在完成或合理安排当前工作后处理它；若只是询问进度，请简要回答后继续。" +
-			"如果它针对的是某个后台 Agent Instance 正在执行的任务，请用 amux.instance_steer 转达给该实例。]\n\n" + text
+			"保留原工作。根据本条消息的协调回执答复，已提交的操作不得重复执行，进度只读，指代不明时先询问。]\n\n" + text
 	}
 }
 
 // FrameSteerInput prefixes the steer note to the first text part, leaving
 // the original input untouched for a queue fallback.
 func FrameSteerInput(source string, input UserInput) UserInput {
-	out := UserInput{Parts: append([]InputPart(nil), input.Parts...)}
+	out := UserInput{Coordinate: input.Coordinate, Parts: append([]InputPart(nil), input.Parts...)}
 	for i := range out.Parts {
 		if out.Parts[i].Image == nil {
 			out.Parts[i].Text = FrameSteerText(source, out.Parts[i].Text)
@@ -186,7 +184,7 @@ func (s *Session) steerInput(ctx context.Context, source string, input UserInput
 	}
 	// The provider checks TurnToken itself, so a turn that ends after the
 	// checks above cannot receive this input.
-	if err := steerer.SteerTurn(ctx, TurnSteerRequest{TurnToken: turnID, Input: input}); err != nil {
+	if err := steerer.SteerTurn(ctx, TurnSteerRequest{TurnToken: turnID, Input: input.forTurn(ctx, turnID)}); err != nil {
 		if errors.Is(err, ErrSteerUnavailable) || errors.Is(err, ErrSteerOutcomeUnknown) {
 			return "", err
 		}

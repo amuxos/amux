@@ -176,6 +176,10 @@ service AmuxTask {
   rpc SubmitSubtask(SubmitSubtaskRequest) returns (SubmitSubtaskResponse);
   rpc GetSubtask(GetSubtaskRequest) returns (GetSubtaskResponse);
   rpc ListSubtasks(ListSubtasksRequest) returns (ListSubtasksResponse);
+  // Session-scoped continuation, correction or cancellation of one persistent run.
+  // Prepare a scoped decision or apply a single validated action batch.
+  rpc Coordinate(CoordinateRequest) returns (CoordinateResponse);
+  rpc UpdateBackgroundTask(UpdateBackgroundTaskRequest) returns (UpdateBackgroundTaskResponse);
   rpc PruneSubtasks(PruneSubtasksRequest) returns (PruneSubtasksResponse);
   rpc CancelSubtask(CancelSubtaskRequest) returns (CancelSubtaskResponse);
   rpc RespondSubtaskPermission(RespondSubtaskPermissionRequest) returns (RespondSubtaskPermissionResponse);
@@ -751,6 +755,9 @@ message SubmitRequest {
   bool manage_system_instructions = 15;
   // Optional native-conversation pin for an asynchronous question answer.
   string expected_agent_session_id = 16;
+  // Set by the Hub only for the current experiment state.
+  bool coordinate_input = 17;
+  string completed_task_id = 18;
 }
 message SubmitResponse {
   bool ok = 1;
@@ -1322,9 +1329,14 @@ message SubmitSubtaskRequest {
   // legacy-host tasks and for hubs without a principal store.
   string agent_actor_token = 3;
   int64 agent_actor_token_expires_at = 4;
+  // Session MCP can request the foreground default for an omitted mode.
+  // The Hub checks the parent, notification preference and live feature flag.
+  bool prefer_persistent = 5;
 }
 message SubmitSubtaskResponse {
   bytes task_json = 1;
+  // True only when the Hub registered a parent completion watch.
+  bool parent_notice_scheduled = 2;
 }
 message GetSubtaskRequest {
   string id = 1;
@@ -1336,10 +1348,12 @@ message ListSubtasksRequest {
   // Positive values request only statistics fields and authorization provenance
   // for retained runs requested at or after this Unix second.
   int64 statistics_since_unix = 1;
+  // Compact persistent run previews for this parent only. Excludes statistics.
+  string background_parent_session_id = 2;
 }
 message ListSubtasksResponse {
   repeated bytes tasks_json = 1;
-  // Present on statistics reads from Hubs that report fan-out coverage.
+  // Present for statistics and scoped background reads with fan-out coverage.
   optional int32 reporting_runtimes = 2;
   int32 connected_runtimes = 3;
 }
@@ -1946,4 +1960,32 @@ message AmuxdGetTurnResultResponse {
   string status = 1;
   string reason = 2;
   TurnResultPayload result = 3;
+}
+
+message CoordinateRequest {
+  string parent_session_id = 1;
+  // Preparation requires the actual executing turn. Commit uses the issued ticket.
+  string turn_id = 2;
+  string text = 3;
+  string decision_id = 4;
+  bytes plan_json = 5;
+  string completed_task_id = 6;
+}
+message CoordinateResponse {
+  string decision_id = 1;
+  bytes context_json = 2;
+  bytes receipt_json = 3;
+}
+
+message UpdateBackgroundTaskRequest {
+  string parent_session_id = 1;
+  string task_id = 2;
+  string action = 3; // append, correct, cancel
+  string text = 4;
+}
+
+message UpdateBackgroundTaskResponse {
+  string agent_instance_id = 1;
+  string task_id = 2;
+  string delivery = 3; // steered, submitted, cancel_requested or internal unavailable
 }

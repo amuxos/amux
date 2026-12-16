@@ -36,6 +36,62 @@ Follow-up work with omitted launch identity restores the instance's saved profil
 engine and model before resolving defaults. It does not select a new distribution
 default; explicit identity changes remain subject to the instance's no-switch contract.
 
+## Multiple background tasks in one conversation
+
+Ordinary interactive messages opt in through `bridge.feishu.experimental.steer_foreground` (off by default). When off, the coordinator is bypassed. Routing uses the current Session model and reasoning effort. When a separate model call is unavailable, the Session model submits decisions through a structured tool. Children, scheduled triggers, internal notices and controls do not recursively route.
+The general assistant selects experts automatically. An expert prefers itself by default. A v2 manifest may specify `routing.mode` as `auto`, `preferred` or `fixed`. Fixed mode confines new work to the current expert. Continuations use the original instance. The Hub checks the calling Turn, authorized candidates and execution permissions before admission. Never retry a mutation with an unknown outcome.
+
+An interactive Session can manage several persistent instances concurrently within
+Runtime capacity. Each instance tracks one ongoing goal. The foreground Agent
+uses the request, explicit references and task records to distinguish a question,
+independent work and a continuation. Progress checks are read-only. It asks for
+clarification when several tasks fit and reports each completion for its own run.
+
+When the request authorizes background work and supplies the necessary inputs,
+submit it before acknowledging. A possible later update does not put it on hold.
+An explicit request to wait, missing required inputs or missing authorization blocks startup.
+
+- With foreground coordination enabled, MCP `amux.task_submit` from an ordinary
+  Session defaults to a new persistent instance when mode and instance ID are
+  omitted and parent notifications are enabled. The receipt includes the instance
+  ID. Use `mode=ephemeral` for explicit one-off work. Blocking tools, standalone CLI,
+  schedules and expert evaluations keep their prior defaults. Completion delivery
+  stops once the parent is archived.
+- Use `amux.instance_spawn` once per independent goal. The foreground Turn can
+  acknowledge acceptance and end immediately.
+- `amux.background_list` groups retained persistent TaskRuns on connected Runtimes
+  by instance for the current Session. It returns authorized, bounded and redacted
+  request previews, states and run IDs without result bodies. Pruned rows and old
+  rows without a verified instance ID are omitted. Names never determine identity.
+- `amux.background_update` addresses an exact `task_id` and checks the parent,
+  instance ownership and execution authority. `append` submits the next run on
+  that instance with a separate result. `correct` first tries the exact child
+  Turn. Only definite unavailability permits a single follow-up without a mailbox
+  copy. Uncertain outcomes receive no automatic retry. Cancellation targets just
+  the selected run. MCP discards any accompanying cancel text before dispatch. Cancelling or cancelled runs require explicit continuation and cannot restart through a correction. Session-owned follow-ups stay on their original Runtime even at capacity or when offline. Timeouts and admission still apply. The Hub can
+  recover the index after restart. A Runtime restart does not replay interrupted work.
+
+The Hub sets `parent_notice_scheduled` on asynchronous submission receipts when
+a completion watch is registered. The foreground Agent should acknowledge admission
+and end the Turn without polling. On one Feishu binding, if a notice immediately
+follows its originating user Turn and repeats its confirmed, fully delivered final
+text, the Bridge keeps both execution records but delivers the text only once.
+Missing correlation or delivery evidence, changed answers, artifacts and pending
+handoffs keep normal delivery.
+
+On parent archival the Runtime cancels the instance’s running and pending work
+and waits for cleanup before archiving the child. Individual cancellation still
+affects one run. Startup repairs a sleeping cancelled child only when the local
+archived parent, persistent run, instance and child identities agree, retaining
+history. Maintenance rejects new background corrections.
+
+The foreground acknowledges receipt. For persistent assignments from a Session,
+the Runtime appends execution guidance to the child input, asking it to wait for
+required tools and verify the outcome within its Turn. Launch-only requests and
+explicit approval holds retain their limits. The stored task text is unchanged.
+Only canonical events establish completion. Prose about an unfinished command
+never triggers automatic replay.
+
 ## Scheduling and execution
 
 The hub authenticates requests, freezes execution identity, selects an eligible
@@ -192,7 +248,7 @@ their permissions.
 
 ## User questions are not execution approvals
 
-Task children currently have no user-question delegation channel. A structured
+Background workers should finish parts answerable from the supplied inputs and report any specific missing information to their parent. Task children currently have no user-question delegation channel. A structured
 user question therefore fails the Task with a bilingual diagnostic under every
 permission policy, including `policy-allow`, `deny-all` and `escalate-to-main`.
 It never selects the first/last option and never enters permission escalation.

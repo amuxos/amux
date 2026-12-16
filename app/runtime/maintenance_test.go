@@ -80,6 +80,10 @@ func TestMaintenanceDrainsAcceptedQueueAndPreservesSleepingSessions(t *testing.T
 		t.Fatal(err)
 	}
 	maintenanceCall(t, m, "begin")
+	tasks := &maintenanceTaskServer{AmuxTaskServer: &taskServer{}, maintenance: m}
+	if _, err := tasks.UpdateBackgroundTask(context.Background(), &pb.UpdateBackgroundTaskRequest{Action: "correct"}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("background input admitted: %v", err)
+	}
 	rpc := &maintenanceSessionServer{AmuxletServer: m.srv, maintenance: m}
 	if _, err := rpc.Submit(context.Background(), &pb.SubmitRequest{Name: active.Name, Text: "new"}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("new input admitted: %v", err)

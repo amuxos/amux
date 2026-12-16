@@ -2966,7 +2966,7 @@
     "other": "Foreground/background split & mid-turn steering (experimental)"
   },
   "management.steer.foreground.description": {
-    "other": "Feishu thread/singleton chats act as the foreground: long work is delegated to background agents, and follow-ups sent mid-turn are injected into the running turn instead of interrupting it. Off by default."
+    "other": "On by default. Long tasks can run in parallel. You can ask a new question or continue a specific task. Mid-turn guidance is steered when supported and otherwise queued."
   },
   "management.steer.foreground.currently.on": {
     "other": "Current state: on"

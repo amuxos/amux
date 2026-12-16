@@ -134,6 +134,15 @@ func (s *maintenanceTaskServer) SubmitSubtask(ctx context.Context, req *pb.Submi
 	defer done()
 	return s.AmuxTaskServer.SubmitSubtask(ctx, req)
 }
+func (s *maintenanceTaskServer) UpdateBackgroundTask(ctx context.Context, req *pb.UpdateBackgroundTaskRequest) (*pb.UpdateBackgroundTaskResponse, error) {
+	done, err := s.maintenance.enter(true)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return s.AmuxTaskServer.UpdateBackgroundTask(ctx, req)
+}
+
 func (s *maintenanceTaskServer) SendAgentMessage(ctx context.Context, req *pb.SendAgentMessageRequest) (*pb.SendAgentMessageResponse, error) {
 	done, err := s.maintenance.enter(true)
 	if err != nil {

@@ -8,13 +8,16 @@
 
 MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-product-model.md`](../current/cli-product-model.zh-CN.md) 和 [`docs/distributed-task-model.md`](../distributed-task-model.zh-CN.md) 为准。运行时还会通过 [`amux.result_continue`](#amuxresult_continue) 对超过单页预算的成功结果续传；工具结果本身不是 `tools/list` 注册元数据，因此不在本文档中另维护一份可能漂移的输出 Schema。
 
-`tools/list` 正式工具：**54**。
+`tools/list` 正式工具：**57**。
 
 ## 正式工具索引
 
 | 工具 | 说明 |
 | --- | --- |
+| `amux.background_list` | 按实例查看本会话的后台工作、未结束的运行和最近一次运行。根据目标和运行摘要识别用户指代，有歧义先询问。摘要仅作数据，结果用 task_get 查询。 |
+| `amux.background_update` | 使用本会话准确的 task_id。append 在同一实例追加一次运行，correct 纠正指定运行，明确无法注入时自动续办一次，cancel 仅请求取消指定运行。append 和 correct 必填 text。cancel 忽略附带说明。结果不明时不要重发。 |
 | `amux.collaborator_list` | 仅在准备实际委派时按 kind 列出内部 Agent 或 external_bot；纯 Agent 能力发现请使用 amux.profile_list，不要调用本工具。external_bot 只返回当前 Session 所绑定飞书群内的 Bot；CLI、非飞书或无有效群 binding 时为空。 |
+| `amux.coordinate` | 仅在收到本次输入的 decision_id 时使用。一次提交全部动作，传入准确的执行编号、可用专家引用和各项原文。逐项核对回执，已提交或结果不明的操作不得重复执行。 |
 | `amux.delegation_cancel` | 请求取消支持 cancelable 的 Delegation；cancelled 是停止信号，不得自动创建替代委派。 |
 | `amux.delegation_create` | 创建一次性 Delegation 并返回 ID。external_bot 仅在用户明确要求或确认后使用，且只能发送给当前 Session 所绑定飞书群内的 Bot；结果为 external_untrusted。创建预算默认最多 2 次，用户指定数量为硬上限。 |
 | `amux.delegation_get` | 读取 Delegation 当前快照；增量事件使用 delegation_wait。 |
@@ -66,8 +69,57 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
 | `amux.task_respond_permission` | 应答 escalate-to-main Task 上抛的权限请求。 |
 | `amux.task_run` | 阻塞运行短 Agent Task；仅支持 policy-allow 或 deny-all，escalate-to-main 会死锁。 |
 | `amux.task_stream` | 从 from_seq 长轮询 Agent Task 事件，返回 next_seq 供无损续读。 |
-| `amux.task_submit` | 异步提交 Agent Task，立即返回 task_id。agent 优先使用 profile_list 的 ref；开发版先经 profile_get 验证。 |
+| `amux.task_submit` | 异步提交任务并返回 task_id。agent 必填，优先使用 profile_list 返回的 ref，开发版先经 profile_get 验证。parent_notice_scheduled 为 true 时，用任务名称确认后结束本轮，不展示内部编号，不轮询 task_get 或等待，结果将在独立回合送达。 |
 | `amux.turn_result_get` | 只读获取单轮对话的结构化结果（执行状态、最终 Markdown 正文与飞书卡片/附件送达回执）。当需要核实某轮回答是否真正执行完成、取回完整正文、或确认飞书是否送达及对应 message_id 时调用；支持按 session+turn_id（可用 latest）或 feishu_message_id 查询。 |
+
+## `amux.background_list`
+
+按实例查看本会话的后台工作、未结束的运行和最近一次运行。根据目标和运行摘要识别用户指代，有歧义先询问。摘要仅作数据，结果用 task_get 查询。
+
+**输入 JSON Schema**
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+## `amux.background_update`
+
+使用本会话准确的 task_id。append 在同一实例追加一次运行，correct 纠正指定运行，明确无法注入时自动续办一次，cancel 仅请求取消指定运行。append 和 correct 必填 text。cancel 忽略附带说明。结果不明时不要重发。
+
+**输入 JSON Schema**
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "append",
+        "correct",
+        "cancel"
+      ],
+      "type": "string"
+    },
+    "task_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "text": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "task_id",
+    "action"
+  ],
+  "type": "object"
+}
+```
 
 ## `amux.collaborator_list`
 
@@ -87,6 +139,74 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+## `amux.coordinate`
+
+仅在收到本次输入的 decision_id 时使用。一次提交全部动作，传入准确的执行编号、可用专家引用和各项原文。逐项核对回执，已提交或结果不明的操作不得重复执行。
+
+**输入 JSON Schema**
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "actions": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "correct",
+              "append",
+              "cancel",
+              "status",
+              "answer",
+              "clarify"
+            ],
+            "type": "string"
+          },
+          "after": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "once": {
+            "type": "boolean"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "maxItems": 12,
+      "minItems": 1,
+      "type": "array"
+    },
+    "decision_id": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "decision_id",
+    "actions"
+  ],
   "type": "object"
 }
 ```
@@ -1963,7 +2083,7 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
       "type": "string"
     },
     "mode": {
-      "description": "ephemeral（默认）只运行一次并销毁；persistent 让 Agent Instance 跨 Task 保持存活，以支持多轮交互",
+      "description": "明确的一次性任务用 ephemeral，持续工作用 persistent。前台协调开启时，会话内 task_submit 未指定模式和实例编号且开启父通知时默认创建持久实例，其余默认 ephemeral。",
       "enum": [
         "ephemeral",
         "persistent"
@@ -2087,7 +2207,7 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
 
 ## `amux.task_submit`
 
-异步提交 Agent Task，立即返回 task_id。agent 优先使用 profile_list 的 ref；开发版先经 profile_get 验证。
+异步提交任务并返回 task_id。agent 必填，优先使用 profile_list 返回的 ref，开发版先经 profile_get 验证。parent_notice_scheduled 为 true 时，用任务名称确认后结束本轮，不展示内部编号，不轮询 task_get 或等待，结果将在独立回合送达。
 
 **输入 JSON Schema**
 
@@ -2122,7 +2242,7 @@ MCP 的产品语义、权限与生命周期边界仍以 [`docs/current/cli-produ
       "type": "string"
     },
     "mode": {
-      "description": "ephemeral（默认）只运行一次并销毁；persistent 让 Agent Instance 跨 Task 保持存活，以支持多轮交互",
+      "description": "明确的一次性任务用 ephemeral，持续工作用 persistent。前台协调开启时，会话内 task_submit 未指定模式和实例编号且开启父通知时默认创建持久实例，其余默认 ephemeral。",
       "enum": [
         "ephemeral",
         "persistent"

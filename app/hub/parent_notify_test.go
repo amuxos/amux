@@ -86,7 +86,7 @@ func TestParentNotifyQueuesOnceToParent(t *testing.T) {
 		t.Fatalf("submits = %d", len(f.submits))
 	}
 	s := f.submits[0]
-	if s.Name != "main" || s.Source != "subtask" || !s.Async || s.Steer || s.Preempt || !strings.Contains(s.Text, "task_id=task-1") {
+	if s.Name != "main" || s.ExpectedSessionId != "parent-id" || s.Source != "subtask" || !s.Async || s.Steer || s.Preempt || !strings.Contains(s.Text, "task_id=task-1") {
 		t.Fatalf("submit = %+v", s)
 	}
 }

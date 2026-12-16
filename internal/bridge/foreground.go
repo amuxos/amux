@@ -11,12 +11,8 @@ import (
 // foreground session (singleton or thread/topic chat). It is delivered out of
 // band as session system/developer instructions (see sessionSystemInstructions)
 // so it applies to every turn; detailed tool usage lives in the amux MCP tool
-// descriptions (instance_spawn/steer/followup/interrupt/wait).
-const foregroundInstructions = "[amux 前台协调说明：你是飞书前台会话，负责与用户对话和调度。" +
-	"任务是否耗时、是否交给后台，由你按任务规模自行判断：需要长时间执行或大量工具调用的，用 amux.instance_spawn 交给后台实例，简短告知用户后继续响应新消息；短问题直接回答。" +
-	"后台任务结束时系统会自动送来一条以「后台任务完成」开头的通知（不是用户消息，用户看不到），无需轮询；收到后用自然语言向用户汇报结论，不要复述实例或任务 id；失败时由你决定重试、汇报还是询问用户。" +
-	"你执行中被插入的新消息，请另起一段单独回答，与正在进行的任务回复明确区分，并保留已完成的进度。" +
-	"各工具的具体用法见其说明。]"
+// descriptions (instance_spawn and background_list/update).
+const foregroundInstructions = "[amux 前台协调说明：以当前消息的框架指令为准。已收到 coordination receipt 时仅根据回执答复，不能再次提交。收到 coordination request 时按要求调用 amux.coordinate。进度只读，歧义先问。已受理工作只说工作名称，不要生成或展示任何任务 ID。后台任务完成通知仅对应本次执行，无需轮询，自然语言回复，不要复述编号。]"
 
 // sessionSystemInstructions is the out-of-band instruction block for a Feishu
 // chat session: the file-delivery note plus the foreground protocol. It is

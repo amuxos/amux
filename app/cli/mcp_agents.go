@@ -35,11 +35,7 @@ func (h *mcpHandler) spawnAgent(ctx context.Context, args json.RawMessage) (mcp.
 	if err != nil {
 		return mcp.ErrorText(err.Error()), nil
 	}
-	return mcp.Text(toJSON(map[ // spawnAgent dispatches amux.instance_spawn: a non-blocking persistent agent spawn
-	// that returns a stable agent_instance_id handle. It is task_submit with
-	// mode=persistent plus an explicit instance id (generated when the caller omits
-	// one), so a later instance_followup / instance_send can address the same agent.
-	string]any{"agent_instance_id": spec.AgentInstanceID, "task_id": run.ID, "status": run.Status})), nil
+	return asyncTaskReceipt(run, spec.AgentInstanceID, resp.GetParentNoticeScheduled()), nil
 }
 
 // sendMessage dispatches amux.instance_send (QueueOnly): enqueue a message into
@@ -136,11 +132,7 @@ func (h *mcpHandler) followupTask(ctx context.Context, args json.RawMessage) (mc
 	if err != nil {
 		return mcp.ErrorText(err.Error()), nil
 	}
-	return mcp.Text(toJSON(map[ // followupTask dispatches amux.instance_followup (TriggerTurn): deliver a new task
-	// prompt to an existing persistent agent and immediately trigger a new turn.
-	// It is task_submit with mode=persistent and the agent's instance id, which
-	// sticky-routes to the same target and resumes the provider session.
-	string]any{"agent_instance_id": spec.AgentInstanceID, "task_id": run.ID, "status": run.Status})), nil
+	return asyncTaskReceipt(run, spec.AgentInstanceID, resp.GetParentNoticeScheduled()), nil
 }
 
 func (h *mcpHandler) waitAgent(ctx context.Context, args json.RawMessage) (mcp.ToolResult, error) {

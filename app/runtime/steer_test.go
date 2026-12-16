@@ -197,3 +197,53 @@ func TestSubmitSteerWithUnknownOutcomeDoesNotQueue(t *testing.T) {
 	}
 	proc.turnSink(testSuccessEmission())
 }
+
+func TestBackgroundCorrectionPinsTaskAndTurn(t *testing.T) {
+	ctrl, _, _ := newTestController(t)
+	proc := &steeringServerProc{}
+	sess := startSteerableInstance(t, ctrl, "pin", proc)
+	turn := waitRuntimeActiveTurn(t, sess)
+	mem := task.NewMemStore()
+	runner, err := task.NewRunner(task.Options{Store: mem, Control: ctrl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newTaskServer(runner, ctrl)
+	run := task.TaskRun{ID: "task-pin", AgentInstanceID: "pin", ParentSessionID: "parent", TurnID: turn,
+		ChildSessionId: sess.ID, Mode: task.ModePersistent, Status: task.StatusRunning}
+	req := &pb.UpdateBackgroundTaskRequest{TaskId: run.ID, ParentSessionId: "parent", Action: "correct", Text: "one correction"}
+	send := func(want string) {
+		t.Helper()
+		if err := mem.Save(&run); err != nil {
+			t.Fatal(err)
+		}
+		got, err := srv.UpdateBackgroundTask(t.Context(), req)
+		if err != nil || got.Delivery != want || got.TaskId != run.ID || got.AgentInstanceId != "pin" {
+			t.Fatalf("receipt=%+v err=%v", got, err)
+		}
+	}
+	send("steered")
+	run.TurnID = "old"
+	send("unavailable")
+	run.TurnID = turn
+	run.ChildSessionId = "replaced"
+	send("unavailable")
+	run.ChildSessionId = sess.ID
+	run.ID, req.TaskId = "previous", "previous"
+	send("unavailable")
+	run.ID, req.TaskId = "task-pin", "task-pin"
+	req.ParentSessionId = "other"
+	if _, err := srv.UpdateBackgroundTask(t.Context(), req); status.Code(err) != codes.PermissionDenied {
+		t.Fatal(err)
+	}
+	req.ParentSessionId = "parent"
+	proc.err = session.ErrSteerUnavailable
+	send("unavailable")
+	proc.err = session.ErrSteerOutcomeUnknown
+	if _, err := srv.UpdateBackgroundTask(t.Context(), req); status.Code(err) != codes.Unknown {
+		t.Fatal(err)
+	}
+	if proc.steerCount() != 1 || proc.steers[0].TurnToken != turn || ctrl.mailbox.pending("pin") != 0 {
+		t.Fatalf("duplicate or misplaced correction: %+v", proc.steers)
+	}
+}

@@ -323,6 +323,34 @@ func (c *taskController) CleanupInstance(_ context.Context, instanceID string) e
 	return nil
 }
 
+// Older Runtimes could finish a cancellation after instance cleanup and
+// persist sleeping on top of archived. Only repair that precise local case.
+// No sandbox or task history is deleted, and remote or missing parents are
+// never inferred to have stopped.
+func (c *taskController) archiveCancelledChildren(runner *task.Runner) {
+	mgr := c.srv.mgr
+	for _, child := range mgr.List() {
+		snap := child.Snapshot()
+		if snap.State != session.StateSleeping || snap.LastSleepReason != "task-terminal:cancelled" ||
+			snap.PID != 0 || snap.AgentInstanceID == "" || snap.OwnerTaskId == "" {
+			continue
+		}
+		run, err := runner.Get(snap.OwnerTaskId)
+		if err != nil || run.Mode != task.ModePersistent || run.Status != task.StatusCancelled ||
+			run.ChildSessionId != snap.ID || run.AgentInstanceID != snap.AgentInstanceID || run.ParentSessionID == "" ||
+			run.TargetID != c.TargetID() {
+			continue
+		}
+		parent, err := mgr.Get(run.ParentSessionID)
+		if err != nil || parent.ID != run.ParentSessionID || parent.StateSnapshot() != session.StateArchived {
+			continue
+		}
+		if err := mgr.SetState(child, session.StateArchived); err != nil {
+			fmt.Fprintf(os.Stderr, "runtime: archive cancelled child %s: %v\n", snap.ID, err)
+		}
+	}
+}
+
 // ListInstanceSummaries returns live child-session state for every instance
 // session currently on this runtime. amuxd uses it as a fallback to discover
 // instances whose durable store record is missing (e.g. created before the

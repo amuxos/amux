@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"crypto/sha256"
 	"strings"
 	"time"
 
@@ -309,4 +310,26 @@ func buildFeishuDelivery(bridgeID string, chat *LarkChat, execStatus, cleanAnswe
 		d.Status = turnresult.DeliveryUnknown
 	}
 	return d
+}
+
+// deliveredParentReply is local to one attached Session. A digest avoids
+// retaining a second copy of a potentially long or sensitive answer.
+type deliveredParentReply struct {
+	turnID, chatID, threadID, rootID string
+	seq                              int64
+	digest                           [sha256.Size]byte
+}
+
+func confirmedParentReply(chat *LarkChat, id string, seq int64, answer string, receipt replyDeliveryReceipt) deliveredParentReply {
+	text := strings.TrimSpace(answer)
+	if id == "" || seq <= 0 || text == "" || receipt.Superseded || chat == nil || chat.ChatID == "" || chat.RootMsgID == "" ||
+		buildFeishuDelivery(chat.BridgeId, chat, turnresult.ExecutionCompleted, text, false, false, receipt).Status != turnresult.DeliveryDelivered {
+		return deliveredParentReply{}
+	}
+	return deliveredParentReply{turnID: id, seq: seq, chatID: chat.ChatID, threadID: chat.ThreadID, rootID: chat.RootMsgID, digest: sha256.Sum256([]byte(text))}
+}
+
+func (p deliveredParentReply) matches(chat *LarkChat, parent string, seq int64, answer string) bool {
+	return parent != "" && p.turnID == parent && p.seq+1 == seq && chat != nil && p.chatID == chat.ChatID &&
+		p.threadID == chat.ThreadID && p.rootID == chat.RootMsgID && p.digest == sha256.Sum256([]byte(strings.TrimSpace(answer)))
 }

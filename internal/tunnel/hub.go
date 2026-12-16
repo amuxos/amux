@@ -13,6 +13,7 @@ import (
 	"github.com/amuxos/amux/internal/registry"
 	pb "github.com/amuxos/amux/internal/transport/pbgen"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 // streamBufferSize bounds the per-stream backlog the hub buffers between the
@@ -38,8 +39,10 @@ type SessionEvent struct {
 
 // Hub tracks all connected runtimes and routes RPCs through them.
 type Hub struct {
-	mu      sync.RWMutex
-	targets map[string]*targetEntry
+	// Configured once by the owning Hub before traffic starts.
+	CoordinationEnabled func() bool
+	mu                  sync.RWMutex
+	targets             map[string]*targetEntry
 
 	evMu      sync.RWMutex
 	evHandler func(SessionEvent)
@@ -365,6 +368,11 @@ func (h *Hub) Serve(stream pb.Amuxd_TunnelServer) error {
 
 // Route sends a unary RPC through the tunnel to the named target.
 func (h *Hub) Route(ctx context.Context, targetID, method string, payload interface{}) (*pb.TunnelMsg, error) {
+	if req, ok := payload.(*pb.SubmitRequest); ok && method == "Submit" && req != nil && h.CoordinationEnabled != nil {
+		owned := proto.Clone(req).(*pb.SubmitRequest)
+		owned.CoordinateInput = h.CoordinationEnabled()
+		payload = owned
+	}
 	entry, err := h.find(targetID)
 	if err != nil {
 		return nil, err

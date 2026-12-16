@@ -4,6 +4,7 @@ package store
 // structured result is stored as a JSON blob; the rest are indexed columns.
 type TaskRow struct {
 	ID                 string
+	AgentInstanceID    string
 	ParentSessionID    string
 	ParentTaskID       string
 	ParentTurnID       string
@@ -34,7 +35,7 @@ type TaskRow struct {
 	FinishedAt         int64
 }
 
-const taskColumns = `id, parent_session_id, parent_task_id, parent_turn_id, turn_id, mode, agent_type, agent_profile, target_id,
+const taskColumns = `id, agent_instance_id, parent_session_id, parent_task_id, parent_turn_id, turn_id, mode, agent_type, agent_profile, target_id,
 	child_session_id, child_session_name, isolation_mode, credential_profile, credential_profiles,
 	execution_identity_json, launch_id, isolation_backend,
 	permission_policy, workspace_policy, result_granularity, security_level, status,
@@ -43,9 +44,9 @@ const taskColumns = `id, parent_session_id, parent_task_id, parent_turn_id, turn
 func (db *DB) SaveTask(r TaskRow) error {
 	_, err := db.Exec(`
 		INSERT INTO tasks (`+taskColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
-			parent_session_id=excluded.parent_session_id, parent_task_id=excluded.parent_task_id,
+			agent_instance_id=excluded.agent_instance_id, parent_session_id=excluded.parent_session_id, parent_task_id=excluded.parent_task_id,
 			parent_turn_id=excluded.parent_turn_id, turn_id=excluded.turn_id,
 			mode=excluded.mode, agent_type=excluded.agent_type, agent_profile=excluded.agent_profile, target_id=excluded.target_id,
 			child_session_id=excluded.child_session_id, child_session_name=excluded.child_session_name,
@@ -60,7 +61,7 @@ func (db *DB) SaveTask(r TaskRow) error {
 			error=excluded.error, timeout_seconds=excluded.timeout_seconds,
 			requested_at=excluded.requested_at, started_at=excluded.started_at,
 			finished_at=excluded.finished_at`,
-		r.ID, r.ParentSessionID, r.ParentTaskID, r.ParentTurnID, r.TurnID, r.Mode, r.AgentType, r.AgentProfile, r.TargetID,
+		r.ID, r.AgentInstanceID, r.ParentSessionID, r.ParentTaskID, r.ParentTurnID, r.TurnID, r.Mode, r.AgentType, r.AgentProfile, r.TargetID,
 		r.ChildSessionId, r.ChildSessionName, r.IsolationMode, r.CredentialProfile,
 		r.CredentialProfiles, r.ExecutionIdentity, r.LaunchID, r.IsolationBackend,
 		r.PermissionPolicy, r.WorkspacePolicy, r.ResultGranularity, r.SecurityLevel, r.Status,
@@ -105,7 +106,7 @@ type scanner interface {
 
 func scanTask(s scanner) (TaskRow, error) {
 	var r TaskRow
-	err := s.Scan(&r.ID, &r.ParentSessionID, &r.ParentTaskID, &r.ParentTurnID, &r.TurnID, &r.Mode, &r.AgentType, &r.AgentProfile, &r.TargetID,
+	err := s.Scan(&r.ID, &r.AgentInstanceID, &r.ParentSessionID, &r.ParentTaskID, &r.ParentTurnID, &r.TurnID, &r.Mode, &r.AgentType, &r.AgentProfile, &r.TargetID,
 		&r.ChildSessionId, &r.ChildSessionName, &r.IsolationMode, &r.CredentialProfile,
 		&r.CredentialProfiles, &r.ExecutionIdentity, &r.LaunchID, &r.IsolationBackend,
 		&r.PermissionPolicy, &r.WorkspacePolicy, &r.ResultGranularity, &r.SecurityLevel, &r.Status,
