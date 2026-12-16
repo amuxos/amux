@@ -145,6 +145,10 @@ func (h *mcpHandler) handle(ctx context.Context, name string, args json.RawMessa
 		return h.getTurnResult(ctx, args)
 	case "amux.schedule_result_get":
 		return h.getScheduleResult(ctx, args)
+	case "amux.coordinate":
+		return h.coordinate(ctx, args), nil
+	case "amux.background_list", "amux.background_update":
+		return h.background(ctx, name, args), nil
 	case "amux.instance_spawn":
 		return h.spawnAgent(ctx, args)
 	case "amux.instance_send":
@@ -657,7 +661,7 @@ func amuxTools() []mcp.Tool {
     "reasoning_effort": {"type": "string", "description": %s},
     "extra_args": {"type": "array", "items": {"type": "string"}, "description": %s},
     "task": {"type": "string", "description": "交给 Agent Task 的提示词"},
-    "mode": {"type": "string", "enum": ["ephemeral", "persistent"], "description": "ephemeral（默认）只运行一次并销毁；persistent 让 Agent Instance 跨 Task 保持存活，以支持多轮交互"},
+    "mode": {"type": "string", "enum": ["ephemeral", "persistent"], "description": %s},
     "agent_instance_id": {"type": "string", "description": "持久 Agent Instance 句柄（mode=persistent）；复用 instance_spawn 返回的值调用 instance_followup、instance_send 或 instance_interrupt"},
     "notify_parent": {"type": "boolean", "description": "非阻塞任务完成后是否自动向发起会话送达一条完成通知（实验功能，需开启 steer_foreground）；默认 true，传 false 关闭"},
     "run_as": {"type": "string", "description": "可选 Principal alias 意图；由 amuxd 解析并授权，未指定时 child 继承 parent 的 Execution Principal"},
@@ -674,7 +678,7 @@ func amuxTools() []mcp.Tool {
     "result_granularity": {"type": "string", "enum": ["summary", "full", "structured-summary"], "description": "summary（默认）仅返回 Agent 摘要；full 在 result.full_transcript 中内联完整脱敏 transcript，最大 64KB，截断时指向 amux task_stream 或 amux task logs；structured-summary 返回 summary 和 result.details_ref（task_id），供按需获取完整 transcript"}
   },
   "required": ["agent", "task"]
-}`, quotedSchemaText("mcp.task.runtime"), quotedSchemaText("mcp.task.model"), quotedSchemaText("mcp.task.reasoning_effort"), quotedSchemaText("mcp.task.extra_args"), quotedSchemaText("mcp.task.permission_policy")))
+}`, quotedSchemaText("mcp.task.runtime"), quotedSchemaText("mcp.task.model"), quotedSchemaText("mcp.task.reasoning_effort"), quotedSchemaText("mcp.task.extra_args"), quotedSchemaText("mcp.background.mode"), quotedSchemaText("mcp.task.permission_policy")))
 	scheduledTaskInput := clientop.JSONSchema(clientop.ScheduledTaskSpec{})
 	for field, key := range map[string]string{"runtime": "mcp.schedule.runtime", "model": "mcp.schedule.model", "reasoning_effort": "mcp.schedule.reasoning_effort", "extra_args": "mcp.task.extra_args", "permission_policy": "mcp.schedule.permission_policy"} {
 		text := commandCatalog.Text(key)
@@ -949,7 +953,7 @@ func amuxTools() []mcp.Tool {
 		{Name: "amux.local_expert_read", Description: "读取 managed local 专家的精确编辑基线；仅当前飞书 Bot owner turn 可用，不写入。", InputSchema: localExpertReadSchema},
 		{Name: "amux.local_expert_change", Description: "预览、发布或清理 managed local 专家 patch。publish 仅限后续明确确认的 owner turn，并须原样提交相同 patch 与 receipt；评测确认不等于发布确认。", InputSchema: localExpertChangeSchema},
 		{Name: "amux.result_continue", Description: "续读分页结果；按序拼接 content_chunk，直到 complete=true。游标仅当前 MCP 进程短期有效。", InputSchema: resultContinueSchema},
-		{Name: "amux.task_submit", Description: "异步提交 Agent Task，立即返回 task_id。agent 优先使用 profile_list 的 ref；开发版先经 profile_get 验证。", InputSchema: specSchema},
+		{Name: "amux.task_submit", Description: backgroundCopy("submit"), InputSchema: specSchema},
 		{Name: "amux.task_run", Description: "阻塞运行短 Agent Task；仅支持 policy-allow 或 deny-all，escalate-to-main 会死锁。", InputSchema: specSchema},
 		{Name: "amux.task_get", Description: "获取 Agent Task 状态、结构化结果和 session_ref。", InputSchema: idSchema},
 		{Name: "amux.task_stream", Description: "从 from_seq 长轮询 Agent Task 事件，返回 next_seq 供无损续读。", InputSchema: streamSchema},
@@ -986,6 +990,7 @@ func amuxTools() []mcp.Tool {
 		{Name: "amux.session_queue_cancel", Description: "按 queue_id 丢弃 Session 队列中的一条输入。", InputSchema: sessionQueueCancelSchema},
 		{Name: "amux.session_prune", Description: "破坏性操作：永久删除已归档 Session；隔离集群仅 enrollment operator 可用，非隔离集群允许 delegated agent；Task 历史使用 task_prune。", InputSchema: sessionPruneSchema},
 	}
+	tools = append(tools, backgroundTools()...)
 	tools = append(tools, coordinationTools()...)
 	tools = append(tools, feishuMessageTool(false))
 	tools = append(tools, memoryTools()...)

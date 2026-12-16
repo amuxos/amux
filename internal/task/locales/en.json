@@ -1,4 +1,7 @@
 {
+  "background_execution": {
+    "other": "You are the background worker. The parent handles the acknowledgement and further user messages. Finish the assigned work in this turn. If a command returns a process handle, keep waiting on that same process and verify the final result before replying. A final reply ends this run. Use the supplied data directly. Complete everything it determines, without inventing requirements for dates, source files or other context. A child has no interactive question channel. Do not call AskUserQuestion. If essential information is missing, report the exact missing input to the parent along with any verified partial result. Do not guess or bypass approval. Respect explicit launch-only, pause and approval instructions."
+  },
   "permission_response_failed": {
     "other": "permission response failed for %s: %s"
   },

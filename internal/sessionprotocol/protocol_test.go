@@ -6,6 +6,19 @@ import (
 	"testing"
 )
 
+func TestBackgroundGuidanceOnlyForInteractiveTools(t *testing.T) {
+	for _, transport := range []string{"CLI", "MCP", "unavailable"} {
+		for _, child := range []bool{true, false} {
+			text := Instruction("SKILL.md", transport, child)
+			for _, tool := range []string{"amux.coordinate", "never repeat", "read-only"} {
+				if strings.Contains(text, tool) != (!child && transport != "unavailable") {
+					t.Fatalf("wrong role guidance: %s", text)
+				}
+			}
+		}
+	}
+}
+
 func TestReplaceRuntimeInstructionPreservesOtherInstructions(t *testing.T) {
 	old := Instruction("/old/SKILL.md", "CLI", false)
 	current := Instruction("/new/SKILL.md", "MCP", true)

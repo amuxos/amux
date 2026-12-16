@@ -552,7 +552,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 			TargetID:    streamChat.TargetID,
 			SessionName: streamChat.SessionName,
 		}
-		presentationGate := newTurnActivityPresentationGate(distributionCoordinationProfile(agentProfile))
+		presentationGate := newTurnActivityPresentationGate(b.steerForeground.Load() || distributionCoordinationProfile(agentProfile))
 		var statusRefresh turnStatusRefreshPolicy
 		// Immediate-feedback placeholder state (see turnPlaceholder).
 		placeholder := &turnPlaceholder{}
@@ -562,7 +562,11 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 		}
 		var process atomic.Pointer[processPresentation]
 		var restoringTurn bool
-		var deferredBubbleAnswer string
+		var deferredFinalAnswer string
+		// An immediately following subtask report may repeat the result the
+		// foreground agent already retrieved. Keep evidence for this stream only.
+		var previous deliveredParentReply
+		var checkParentReply bool
 		var bubbleNarrationPending bool
 		bubbleOnly := func() bool {
 			current := process.Load()
@@ -656,6 +660,12 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 		)
 		publishActivity := func(view *agentui.ActivityView, force bool) {
 			if view == nil || bubbleOnly() {
+				return
+			}
+			// Wait for the exact answer comparison before opening a card
+			// solely for a completion report. Otherwise a racing activity
+			// update can publish a second, empty "done" card.
+			if checkParentReply && len(view.Tools) == 0 && len(view.Plan) == 0 {
 				return
 			}
 			if !presentationGate.ShouldPublishActivity(view, len(activity.Subtasks()) > 0) &&
@@ -807,6 +817,8 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 					switch action.Kind {
 					case agentui.ActionTurnStarted:
 						b.observeTurnStarted(rootMsgID, action.Turn.ID)
+						checkParentReply = action.Source == agentui.SourceSubtask && previous.turnID != "" &&
+							subtaskParentTurnID == previous.turnID && action.Turn.Seq == previous.seq+1
 						if action.Source == agentui.SourceSubtask {
 							b.markSubtaskTurn(rootMsgID, action.Turn.ID, subtaskParentTurnID)
 						}
@@ -864,7 +876,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 							turnMentions.observe(action.Turn.ID)
 							state.ResetForNewTurn(action.Turn.ID)
 							current := processForTurn(action.Turn.ID)
-							deferredBubbleAnswer = ""
+							deferredFinalAnswer = ""
 							bubbleNarrationPending = false
 							activity.Reset()
 							activitySender.Reset()
@@ -1029,10 +1041,10 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 								publishActivity(view, true)
 							}
 						}
-						if bubbleOnly() {
-							deferredBubbleAnswer = finalAnswer
+						if bubbleOnly() || checkParentReply {
+							deferredFinalAnswer = finalAnswer
 						} else {
-							deferredBubbleAnswer = ""
+							deferredFinalAnswer = ""
 							sendRegularAnswer(finalAnswer)
 						}
 					case agentui.ActionReplySegment:
@@ -1223,25 +1235,40 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 						nativeResult = nativeResult && pendingCardHandoff == nil
 						if shouldUseAssistantResultFallback(action.Turn) {
 							if fallback, ok := state.reply.FallbackFinalAnswer(); ok && fallback != "" {
-								deferredBubbleAnswer = fallback
+								deferredFinalAnswer = fallback
 							}
 						}
 						var cardHandoffDelivered bool
 						var completedCard *ConversationCard
 						var deliveryReceipt replyDeliveryReceipt
-						if nativeResult {
-							if handoffEligible && !state.failureNoticeDelivered && strings.TrimSpace(deferredBubbleAnswer) != "" {
+						parentTurn, subtask := b.subtaskParentTurn(rootMsgID, action.Turn.ID)
+						repeated := checkParentReply && subtask && handoffEligible && pendingCardHandoff == nil &&
+							!state.failureNoticeDelivered && completionMeta.Status == "done" &&
+							previous.matches(streamChat, parentTurn, action.Turn.Seq, deferredFinalAnswer)
+						previous = deliveredParentReply{}
+						checkParentReply = false
+						if repeated {
+							// Keep the canonical answer for turn_result_get, without
+							// a second chat message, context item or notification.
+							state.SetFinalAnswer(deferredFinalAnswer)
+							if !nativeResult && view != nil && (len(view.Tools) > 0 || len(view.Plan) > 0) {
+								activitySender.Flush(activityViewFingerprint(view))
+							}
+							replyStream.Flush()
+							replyStream.Reset()
+						} else if nativeResult {
+							if handoffEligible && !state.failureNoticeDelivered && strings.TrimSpace(deferredFinalAnswer) != "" {
 								meta := activityMeta()
 								meta.Status = completionMeta.Status
 								if meta.Status != "done" {
 									mentionOpenIDs = nil
 								}
-								completedCard, deliveryReceipt = replyBackend.publishBubbleResult(deferredBubbleAnswer, mentionOpenIDs, meta)
-								rememberFinalAnswer(deferredBubbleAnswer)
+								completedCard, deliveryReceipt = replyBackend.publishBubbleResult(deferredFinalAnswer, mentionOpenIDs, meta)
+								rememberFinalAnswer(deferredFinalAnswer)
 							}
 						} else {
-							if !superseded && deferredBubbleAnswer != "" {
-								sendRegularAnswer(deferredBubbleAnswer)
+							if !superseded && deferredFinalAnswer != "" {
+								sendRegularAnswer(deferredFinalAnswer)
 							}
 							if view != nil && (presentationGate.ShouldPublishActivity(view, len(activity.Subtasks()) > 0) || placeholder.Shown()) {
 								activitySender.Flush(activityViewFingerprint(view))
@@ -1255,7 +1282,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 							completedCard = replyStream.ConversationCard()
 							deliveryReceipt = replyStream.DeliveryReceipt()
 						}
-						deferredBubbleAnswer = ""
+						deferredFinalAnswer = ""
 						b.observeTurnFinished(rootMsgID, action.Turn.ID)
 						if handoffEligible {
 							if text := strings.TrimSpace(state.FinalAnswer()); text != "" {
@@ -1277,7 +1304,7 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 						} else {
 							b.discardPendingBotHandoff(rootMsgID)
 						}
-						if !superseded && !nativeResult {
+						if !superseded && !nativeResult && !repeated {
 							// Only a successfully completed Turn publishes the mentioned
 							// final reply; failed, cancelled, handed-off or errored Turns
 							// keep their existing cards.
@@ -1310,14 +1337,18 @@ func (b *Bridge) startStream(rootMsgID, targetID, sessionName, agentProfile, age
 						}
 						answer := state.FinalAnswer()
 						artifactsPending := handoffEligible && artifactLinkPattern.MatchString(answer)
-						b.recordTurnResultCompletion(streamChat, action.Turn.ID, state.turnSource, action.Turn, answer, superseded, false, deliveryReceipt, artifactsPending, state.turnStartedAt, ev.CanonicalJson)
+						b.recordTurnResultCompletion(streamChat, action.Turn.ID, state.turnSource, action.Turn, answer, superseded, repeated, deliveryReceipt, artifactsPending, state.turnStartedAt, ev.CanonicalJson)
+						if state.turnSource == agentui.SourceFeishu && handoffEligible && pendingCardHandoff == nil &&
+							!state.failureNoticeDelivered && completionMeta.Status == "done" && !artifactsPending {
+							previous = confirmedParentReply(streamChat, action.Turn.ID, action.Turn.Seq, answer, deliveryReceipt)
+						}
 						if artifactsPending {
 							b.dispatchArtifactDelivery(streamChat, action.Turn.ID, answer, ev.CanonicalJson)
 						}
 						b.observeCompletion(ctx, streamChat, action.Turn.ID, completionMeta.Status, action.Turn.StopReason, state.FinalAnswer(), superseded, completedCard)
 						notificationAnswer := state.FinalAnswer()
 						state.SetFinalAnswer("")
-						if !superseded && !recoveryClaimed && turnStatus != "stopped" &&
+						if !repeated && !superseded && !recoveryClaimed && turnStatus != "stopped" &&
 							(completionMeta.Status != "failed" || !state.failureNoticeDelivered || b.currentReplyEndNotification()) {
 							b.dispatchTurnCompletionNotification(streamChat, action.Turn.ID, completionMeta.Status, action.Turn.StopReason, turnElapsed, notificationAnswer, action.SessionID)
 						}

@@ -99,6 +99,7 @@ func newStartCmd() *cobra.Command {
 			}
 
 			hub := tunnel.NewHub()
+			hub.CoordinationEnabled = config.LiveSteerForeground
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
@@ -250,6 +251,7 @@ func newStartCmd() *cobra.Command {
 			// is running, so orphaned instances are reclaimed even without Feishu.
 			hub.SetSessionEventHandler(func(ev tunnel.SessionEvent) {
 				for _, s := range ev.Archived {
+					taskRouter.forgetConversation(s.Id)
 					taskRouter.ReclaimInstancesForOwner(s.Id)
 				}
 				for _, b := range bridges {

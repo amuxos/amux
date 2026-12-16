@@ -20,6 +20,9 @@ type packManifest struct {
 }
 
 type packManifestProfile struct {
+	Routing struct {
+		Mode string `json:"mode"`
+	} `json:"routing,omitempty"`
 	Namespace    string   `json:"namespace"`
 	Description  string   `json:"description"`
 	Instructions []string `json:"instructions"`
@@ -177,6 +180,11 @@ func loadManifestPackProfile(pack Pack, manifest packManifest, name string) (Pro
 
 func manifestProfileToProfileFromSource(source manifestProfileSource, manifest packManifest, name string) (Profile, error) {
 	entry := manifest.Profiles[name]
+	switch entry.Routing.Mode {
+	case "", "auto", "preferred", "fixed":
+	default:
+		return Profile{}, fmt.Errorf("profile %q: unknown routing.mode %q", name, entry.Routing.Mode)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Profile{}, fmt.Errorf("agent pack manifest %s contains an empty profile key", source.profilePath)
@@ -194,6 +202,7 @@ func manifestProfileToProfileFromSource(source manifestProfileSource, manifest p
 		extends = strings.TrimSpace(*entry.Extends)
 	}
 	return Profile{
+		RoutingMode:   entry.Routing.Mode,
 		Namespace:     source.namespace,
 		Name:          name,
 		Revision:      source.revision,

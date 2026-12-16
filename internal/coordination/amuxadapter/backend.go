@@ -81,6 +81,9 @@ func (b *Backend) Create(ctx context.Context, route *coordination.Route) (string
 	}
 	spec.Task = route.Input
 	spec.Mode = task.ModeEphemeral
+	// Delegation.wait already delivers this result to the coordinator.
+	notify := false
+	spec.NotifyParent = &notify
 	spec.PermissionPolicy = task.PolicyEscalateToMain
 	spec.ResultGranularity = task.GranularityStructured
 	if !route.Deadline.IsZero() {

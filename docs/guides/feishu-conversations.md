@@ -63,7 +63,7 @@ for a later request without triggering a reply.
 
 ### What happens if you follow up during a response
 
-By default a plain-text follow-up you send during your own request's execution
+Foreground coordination is off by default. Enable it in Experiments to route work using the current model and reasoning effort. A plain-text follow-up you send during your own request's execution
 is **steered into the running execution** instead of interrupting it: closely
 spaced inputs are merged in a window of about two seconds and handed to the
 working Agent as a message the user sent mid-execution. The Agent decides whether it corrects the current
@@ -93,9 +93,12 @@ or external tool operations that already happened.
 Operators can set `AMUX_FEISHU_BUSY_INPUT=interrupt` to restore the previous
 interrupt-on-follow-up behavior.
 
-In singleton mode the foreground session converses and dispatches: long work is
-delegated to background Agent Instances, and the foreground Agent relays
-corrections to the right instance with `amux.instance_steer`.
+With coordination enabled, try “Compare the vendors”,
+then “Also review the release notes”. Ask “How is the comparison going?” or
+“Add migration costs to the comparison”. The foreground Agent can use
+`amux.background_list` and `amux.background_update` to continue the selected
+work independently. If several tasks match, name the one you mean. The owner
+can disable foreground coordination in Experiments to restore interruption.
 
 ## Know which conversation receives the message
 

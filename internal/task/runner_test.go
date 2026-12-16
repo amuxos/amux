@@ -3106,3 +3106,55 @@ func TestCoalesceOutputEventsShortInputsUnchanged(t *testing.T) {
 		t.Fatalf("single-event input mangled: %+v", got)
 	}
 }
+
+func TestCancelInstanceDrainsRunningAndQueuedWithoutTouchingSibling(t *testing.T) {
+	started := make(chan *fakeChild, 4)
+	ctrl := &fakeController{onCreate: func(c *fakeChild) {
+		c.onSubmit = func(c *fakeChild, _ string) { c.emit(agentSessionIDEvent("native")); started <- c }
+	}}
+	r := newTestRunner(t, ctrl, 10*time.Second)
+	submit := func(inst string) string {
+		t.Helper()
+		run, err := r.Submit(Spec{Agent: "claude", Mode: ModePersistent, AgentInstanceID: inst, Task: "work"}, "", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.ID
+	}
+	first := submit("parent-a")
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("head never started")
+	}
+	next := submit("parent-a")
+	other := submit("parent-b")
+	var sibling *fakeChild
+	select {
+	case sibling = <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sibling never started")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := r.CancelInstanceAndWait(ctx, "parent-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, active := r.WatchActiveInstance("parent-a"); active {
+		t.Fatal("instance still running")
+	}
+	for _, id := range []string{first, next} {
+		run, err := r.Get(id)
+		if err != nil || run.Status != StatusCancelled || (id == next && run.ChildSessionId != "") {
+			t.Fatalf("run=%+v err=%v", run, err)
+		}
+	}
+	if _, active := r.WatchActiveInstance("parent-b"); !active || sibling.id != "child-"+other {
+		t.Fatal("wrong sibling")
+	}
+	sibling.emit(agentText(`{"amux_task_result":{"status":"ok","summary":"done"}}`))
+	sibling.emit(turnDone("end_turn"))
+	if run := waitTerminal(t, r, other); run.Status != StatusSucceeded {
+		t.Fatalf("sibling %+v", run)
+	}
+}

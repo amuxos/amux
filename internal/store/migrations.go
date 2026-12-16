@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS messages (
 const tasksTableSQL = `
 CREATE TABLE IF NOT EXISTS tasks (
   id                 TEXT    PRIMARY KEY,
+  agent_instance_id  TEXT    NOT NULL DEFAULT '',
   parent_session_id  TEXT    NOT NULL DEFAULT '',
   parent_task_id     TEXT    NOT NULL DEFAULT '',
   parent_turn_id     TEXT    NOT NULL DEFAULT '',
@@ -208,6 +209,7 @@ var sessionAdditiveColumns = []additiveColumn{
 }
 
 var taskAdditiveColumns = []additiveColumn{
+	{"agent_instance_id", "agent_instance_id TEXT NOT NULL DEFAULT ''"},
 	{"credential_profiles", "credential_profiles TEXT NOT NULL DEFAULT ''"},
 	{"agent_profile", "agent_profile TEXT NOT NULL DEFAULT ''"},
 	{"execution_identity_json", "execution_identity_json TEXT NOT NULL DEFAULT ''"},

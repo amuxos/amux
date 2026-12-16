@@ -26,6 +26,7 @@ type Store interface {
 	Save(*TaskRun) error
 	Get(id string) (*TaskRun, error)
 	List() ([]*TaskRun, error)
+	BackgroundRuns(context.Context, string) ([]BackgroundRun, error)
 	StatisticsSince(context.Context, time.Time) ([]RunStatistic, error)
 	IDsByParent(context.Context, string, string, int) ([]string, error)
 	Delete(id string) error
@@ -228,6 +229,7 @@ func toTaskRow(t *TaskRun) store.TaskRow {
 	}
 	return store.TaskRow{
 		ID:                 t.ID,
+		AgentInstanceID:    t.AgentInstanceID,
 		ParentSessionID:    t.ParentSessionID,
 		ParentTaskID:       t.ParentTaskID,
 		ParentTurnID:       t.ParentTurnID,
@@ -262,6 +264,7 @@ func toTaskRow(t *TaskRun) store.TaskRow {
 func fromTaskRow(r store.TaskRow) (*TaskRun, error) {
 	t := &TaskRun{
 		ID:                r.ID,
+		AgentInstanceID:   r.AgentInstanceID,
 		ParentSessionID:   r.ParentSessionID,
 		ParentTaskID:      r.ParentTaskID,
 		ParentTurnID:      r.ParentTurnID,

@@ -34,11 +34,12 @@ import (
 )
 
 type server struct {
-	dailyCleanupMu  sync.Mutex
-	cleanupLaunchMu sync.RWMutex
-	cleanupDB       *store.DB
-	cleanupTasks    *task.Runner
-	cleanupTarget   string
+	coordinationAddr, coordinationToken string
+	dailyCleanupMu                      sync.Mutex
+	cleanupLaunchMu                     sync.RWMutex
+	cleanupDB                           *store.DB
+	cleanupTasks                        *task.Runner
+	cleanupTarget                       string
 
 	maintenance *runtimeMaintenance
 	pb.UnimplementedAmuxletServer
@@ -1399,6 +1400,7 @@ func (s *server) Submit(ctx context.Context, req *pb.SubmitRequest) (_ *pb.Submi
 	}
 	var item session.QueueItem
 	authorization := session.TurnAuthorization{LocalExpertAuthoring: req.LocalExpertAuthoring}
+	s.wireCoordinator(ctx, sess, req, &input)
 	delivery, steerFallback := "", ""
 	if req.GetSteer() {
 		if strings.TrimSpace(req.Control) != "" || req.Preempt {
@@ -1517,7 +1519,7 @@ func (s *server) GetActiveTurn(_ context.Context, req *pb.ActiveTurnRequest) (*p
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "%v", err)
 	}
-	turnID, _, active := sess.ActiveTurnAuthorization()
+	turnID, active := sess.CoordinationTurn()
 	snap := sess.Snapshot()
 	model := strings.TrimSpace(snap.EffectiveModel)
 	return &pb.ActiveTurnResponse{

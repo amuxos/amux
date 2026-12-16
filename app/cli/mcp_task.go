@@ -27,7 +27,9 @@ func (h *mcpHandler) submit(ctx context.Context, args json.RawMessage, blocking 
 		return mcp.ErrorText(err.Error()), nil
 	}
 	defer closeFn()
-	resp, err := client.SubmitSubtask(ctx, &pb.SubmitSubtaskRequest{SpecJson: specJSON})
+	caller := strings.TrimSpace(os.Getenv("AMUX_SESSION_ID"))
+	preferPersistent := !blocking && caller != "" && caller == spec.ParentSessionID && spec.Mode == "" && spec.AgentInstanceID == ""
+	resp, err := client.SubmitSubtask(ctx, &pb.SubmitSubtaskRequest{SpecJson: specJSON, PreferPersistent: preferPersistent})
 	if err != nil {
 		return mcp.ErrorText(err.Error()), nil
 	}
@@ -36,7 +38,7 @@ func (h *mcpHandler) submit(ctx context.Context, args json.RawMessage, blocking 
 		return mcp.ErrorText(err.Error()), nil
 	}
 	if !blocking {
-		return mcp.Text(toJSON(map[string]any{"task_id": run.ID, "status": run.Status})), nil
+		return asyncTaskReceipt(run, run.AgentInstanceID, resp.GetParentNoticeScheduled()), nil
 	}
 	if err := drainStream(ctx, client, run.ID); err != nil {
 		cancelTaskBestEffort(client, run.ID)
@@ -53,6 +55,19 @@ func (h *mcpHandler) submit(ctx context.Context, args json.RawMessage, blocking 
 	}
 	return mcp.Text(toJSON(taskView(final))), nil
 }
+
+func asyncTaskReceipt(run *task.TaskRun, instance string, scheduled bool) mcp.ToolResult {
+	view := map[string]any{"task_id": run.ID, "status": run.Status, "parent_notice_scheduled": scheduled}
+	if instance != "" {
+		view["agent_instance_id"] = instance
+	}
+	if scheduled {
+		view["next_action"] = "acknowledge_and_end_turn_without_polling"
+		view["reply_guidance"] = backgroundCopy("ack")
+	}
+	return mcp.Text(toJSON(view))
+}
+
 func cancelTaskBestEffort(client pb.AmuxTaskClient, id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

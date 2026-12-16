@@ -149,7 +149,7 @@ func appendInstructionsInline(input session.UserInput, text string) session.User
 		return input
 	}
 	suffix := "\n\n" + strings.TrimSpace(text)
-	out := session.UserInput{Parts: append([]session.InputPart(nil), input.Parts...)}
+	out := session.UserInput{Coordinate: input.Coordinate, Parts: append([]session.InputPart(nil), input.Parts...)}
 	for i, part := range out.Parts {
 		if part.Image == nil {
 			out.Parts[i].Text += suffix

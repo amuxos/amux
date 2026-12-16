@@ -3442,6 +3442,8 @@ const (
 	AmuxTask_SubmitSubtask_FullMethodName            = "/amux.v1.AmuxTask/SubmitSubtask"
 	AmuxTask_GetSubtask_FullMethodName               = "/amux.v1.AmuxTask/GetSubtask"
 	AmuxTask_ListSubtasks_FullMethodName             = "/amux.v1.AmuxTask/ListSubtasks"
+	AmuxTask_Coordinate_FullMethodName               = "/amux.v1.AmuxTask/Coordinate"
+	AmuxTask_UpdateBackgroundTask_FullMethodName     = "/amux.v1.AmuxTask/UpdateBackgroundTask"
 	AmuxTask_PruneSubtasks_FullMethodName            = "/amux.v1.AmuxTask/PruneSubtasks"
 	AmuxTask_CancelSubtask_FullMethodName            = "/amux.v1.AmuxTask/CancelSubtask"
 	AmuxTask_RespondSubtaskPermission_FullMethodName = "/amux.v1.AmuxTask/RespondSubtaskPermission"
@@ -3465,6 +3467,10 @@ type AmuxTaskClient interface {
 	SubmitSubtask(ctx context.Context, in *SubmitSubtaskRequest, opts ...grpc.CallOption) (*SubmitSubtaskResponse, error)
 	GetSubtask(ctx context.Context, in *GetSubtaskRequest, opts ...grpc.CallOption) (*GetSubtaskResponse, error)
 	ListSubtasks(ctx context.Context, in *ListSubtasksRequest, opts ...grpc.CallOption) (*ListSubtasksResponse, error)
+	// Session-scoped continuation, correction or cancellation of one persistent run.
+	// Prepare a scoped decision or apply a single validated action batch.
+	Coordinate(ctx context.Context, in *CoordinateRequest, opts ...grpc.CallOption) (*CoordinateResponse, error)
+	UpdateBackgroundTask(ctx context.Context, in *UpdateBackgroundTaskRequest, opts ...grpc.CallOption) (*UpdateBackgroundTaskResponse, error)
 	PruneSubtasks(ctx context.Context, in *PruneSubtasksRequest, opts ...grpc.CallOption) (*PruneSubtasksResponse, error)
 	CancelSubtask(ctx context.Context, in *CancelSubtaskRequest, opts ...grpc.CallOption) (*CancelSubtaskResponse, error)
 	RespondSubtaskPermission(ctx context.Context, in *RespondSubtaskPermissionRequest, opts ...grpc.CallOption) (*RespondSubtaskPermissionResponse, error)
@@ -3537,6 +3543,26 @@ func (c *amuxTaskClient) ListSubtasks(ctx context.Context, in *ListSubtasksReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListSubtasksResponse)
 	err := c.cc.Invoke(ctx, AmuxTask_ListSubtasks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *amuxTaskClient) Coordinate(ctx context.Context, in *CoordinateRequest, opts ...grpc.CallOption) (*CoordinateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CoordinateResponse)
+	err := c.cc.Invoke(ctx, AmuxTask_Coordinate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *amuxTaskClient) UpdateBackgroundTask(ctx context.Context, in *UpdateBackgroundTaskRequest, opts ...grpc.CallOption) (*UpdateBackgroundTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateBackgroundTaskResponse)
+	err := c.cc.Invoke(ctx, AmuxTask_UpdateBackgroundTask_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3672,6 +3698,10 @@ type AmuxTaskServer interface {
 	SubmitSubtask(context.Context, *SubmitSubtaskRequest) (*SubmitSubtaskResponse, error)
 	GetSubtask(context.Context, *GetSubtaskRequest) (*GetSubtaskResponse, error)
 	ListSubtasks(context.Context, *ListSubtasksRequest) (*ListSubtasksResponse, error)
+	// Session-scoped continuation, correction or cancellation of one persistent run.
+	// Prepare a scoped decision or apply a single validated action batch.
+	Coordinate(context.Context, *CoordinateRequest) (*CoordinateResponse, error)
+	UpdateBackgroundTask(context.Context, *UpdateBackgroundTaskRequest) (*UpdateBackgroundTaskResponse, error)
 	PruneSubtasks(context.Context, *PruneSubtasksRequest) (*PruneSubtasksResponse, error)
 	CancelSubtask(context.Context, *CancelSubtaskRequest) (*CancelSubtaskResponse, error)
 	RespondSubtaskPermission(context.Context, *RespondSubtaskPermissionRequest) (*RespondSubtaskPermissionResponse, error)
@@ -3720,6 +3750,12 @@ func (UnimplementedAmuxTaskServer) GetSubtask(context.Context, *GetSubtaskReques
 }
 func (UnimplementedAmuxTaskServer) ListSubtasks(context.Context, *ListSubtasksRequest) (*ListSubtasksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSubtasks not implemented")
+}
+func (UnimplementedAmuxTaskServer) Coordinate(context.Context, *CoordinateRequest) (*CoordinateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Coordinate not implemented")
+}
+func (UnimplementedAmuxTaskServer) UpdateBackgroundTask(context.Context, *UpdateBackgroundTaskRequest) (*UpdateBackgroundTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateBackgroundTask not implemented")
 }
 func (UnimplementedAmuxTaskServer) PruneSubtasks(context.Context, *PruneSubtasksRequest) (*PruneSubtasksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PruneSubtasks not implemented")
@@ -3842,6 +3878,42 @@ func _AmuxTask_ListSubtasks_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AmuxTaskServer).ListSubtasks(ctx, req.(*ListSubtasksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AmuxTask_Coordinate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CoordinateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AmuxTaskServer).Coordinate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AmuxTask_Coordinate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AmuxTaskServer).Coordinate(ctx, req.(*CoordinateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AmuxTask_UpdateBackgroundTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateBackgroundTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AmuxTaskServer).UpdateBackgroundTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AmuxTask_UpdateBackgroundTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AmuxTaskServer).UpdateBackgroundTask(ctx, req.(*UpdateBackgroundTaskRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4059,6 +4131,14 @@ var AmuxTask_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListSubtasks",
 			Handler:    _AmuxTask_ListSubtasks_Handler,
+		},
+		{
+			MethodName: "Coordinate",
+			Handler:    _AmuxTask_Coordinate_Handler,
+		},
+		{
+			MethodName: "UpdateBackgroundTask",
+			Handler:    _AmuxTask_UpdateBackgroundTask_Handler,
 		},
 		{
 			MethodName: "PruneSubtasks",

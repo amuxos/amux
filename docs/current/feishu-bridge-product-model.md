@@ -114,7 +114,15 @@ The owner-only Experiments page contains separate switches for long-conversation
 completion notifications, per-group settings, requiring owner approval for group
 collaboration, Agent memory, foreground steering,
 background-task progress cards, reply-end private notifications, and mentioning
-Turn initiators after final replies complete. All are off by default. Agent
+Turn initiators after final replies complete. Foreground steering defaults to off. Disabled mode keeps
+interrupt-and-resubmit. The other switches default to off. In thread and singleton
+chats the foreground Agent answers short questions and assigns independent, lengthy
+requests to separate persistent instances. Users need not choose an execution mode.
+The Agent considers the expected work before launching a tool. Even a single
+command can require delegation if it involves a slow query, export or batch job.
+Keep quick lookups and steps requiring live interaction in the conversation.
+It asks which task the user means when
+the reference is ambiguous. These decisions require the Agent and task tools. Agent
 memory uses the installation-wide `memory.enabled` key.
 
 `bridge.feishu.experimental.require_group_collaboration_opt_in` applies to all
@@ -499,6 +507,14 @@ events. Status, permission and result update the child card immediately; output
 updates are coalesced over two seconds. Watchers survive the parent turn until
 the child task terminates, its timeout window expires or the process exits.
 Parent summaries retain their roughly thirty-second refresh cadence.
+
+The Hub sets `parent_notice_scheduled` on asynchronous submission receipts when
+a completion watch is registered. The foreground Agent should acknowledge admission
+and end the Turn without polling. On one Feishu binding, if a notice immediately
+follows its originating user Turn and repeats its confirmed, fully delivered final
+text, the Bridge keeps both execution records but delivers the text only once.
+Missing correlation or delivery evidence, changed answers, artifacts and pending
+handoffs keep normal delivery.
 
 ## Conversation controls and document comments
 

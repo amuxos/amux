@@ -36,7 +36,7 @@ control action or add context without starting a Turn. The canonical Timeline
 owns TurnID/TurnSeq and exactly one TurnFinished. Result text alone is not a
 completion signal. A Session can contain many Turns.
 
-With the foreground follow-up experiment enabled, text-only inputs arriving during an active Turn are coalesced with adjacent inputs from the same sender and source for the same target Turn. The window starts at 400 milliseconds and can extend to two seconds. The resulting input is either steered or queued:
+With foreground coordination enabled (off by default), text-only inputs arriving during an active Turn are coalesced with adjacent inputs from the same sender and source for the same target Turn. The window starts at 400 milliseconds and can extend to two seconds. The resulting input is either steered or queued:
 
 - **Steered** when its sender is the one person who sent the running Turn's input.
   The input is pinned to that TurnID and added to the running Turn; it does not

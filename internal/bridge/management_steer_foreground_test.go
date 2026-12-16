@@ -10,7 +10,7 @@ import (
 )
 
 func TestManagementExperimentsSteerForegroundAppliesLive(t *testing.T) {
-	loadBridgeTestConfig(t, "[memory]\nenabled = false\n")
+	loadBridgeTestConfig(t, "[bridge.feishu.experimental]\nsteer_foreground = false\n")
 	b, _ := newBridgeForInputTest(t)
 	b.secrets = &Secrets{OpenId: "owner-open"}
 	cards := make(chan string, 5)
@@ -18,7 +18,7 @@ func TestManagementExperimentsSteerForegroundAppliesLive(t *testing.T) {
 		cards <- content
 		return nil
 	}
-	// Open: default off, item and current state rendered.
+	// Open: explicitly off, item and current state rendered.
 	resp, _, err := b.handleManagementCardAction(context.Background(), settingsCallback(managementActionExperimentsOpen, nil))
 	if err != nil || resp.Toast.Type != "success" {
 		t.Fatalf("open = %+v %v", resp, err)
@@ -36,7 +36,7 @@ func TestManagementExperimentsSteerForegroundAppliesLive(t *testing.T) {
 
 	chat := &LarkChat{BridgeId: "b", RootMsgID: "root", TargetID: "t", SessionName: "s"}
 	if b.busyInputSteers() || b.sessionSystemInstructions(chat) != "" {
-		t.Fatal("steer must be off by default")
+		t.Fatal("steer must be off when disabled")
 	}
 
 	event := settingsCallback("system.experiments.save_restart", nil)

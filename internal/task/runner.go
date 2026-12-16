@@ -435,6 +435,29 @@ func (r *Runner) WatchActiveInstance(instanceID string) (<-chan struct{}, bool) 
 	return nil, false
 }
 
+// CancelInstanceAndWait is used only when the owner retires the whole
+// instance. Cancel every queued run before the head can hand off, then wait
+// without mu so each run can finish credential cleanup and release its slot.
+func (r *Runner) CancelInstanceAndWait(ctx context.Context, instance string) error {
+	if instance == "" {
+		return errors.New("agent_instance_id is required")
+	}
+	r.mu.Lock()
+	runs := slices.Clone(r.instanceQueue[instance])
+	for _, at := range runs {
+		at.cancel(errTaskCancelled)
+	}
+	r.mu.Unlock()
+	for _, at := range runs {
+		select {
+		case <-at.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
 // TaskExists reports whether a TaskRun record with the id is still present in
 // the store. A missing record returns (false, nil); a transient store failure
 // returns the error so callers (orphan-session reaping) can stay conservative
@@ -763,7 +786,7 @@ func (r *Runner) execute(at *activeTask, run *TaskRun, spec Spec, actor actorCre
 
 	sub := child.Follow(at.ctx)
 
-	submitted, err := child.SubmitTracked(sourceTask, childPrompt(spec.Task, r.injectEnvelope(run.AgentType)))
+	submitted, err := child.SubmitTracked(sourceTask, executionPrompt(spec, r.injectEnvelope(run.AgentType)))
 	if err != nil {
 		r.teardownChild(child, StatusFailed)
 		_ = r.teardownSandbox(cleanupCtx, prep, false)

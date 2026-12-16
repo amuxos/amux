@@ -116,19 +116,19 @@ func TestExperimentsSteerForegroundPersists(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	path := writeConfig(t, "[hub]\naddr = \"localhost:7100\"\n")
 	requireLoad(t, path)
-	if got, err := config.ReadExperimentsSettings(); err != nil || got.SteerForeground {
+	if got, err := config.ReadExperimentsSettings(); err != nil || got.SteerForeground || config.GetBridgeFeishuSteerForeground() {
 		t.Fatalf("default = %+v %v", got, err)
 	}
-	on := true
-	if _, err := config.UpdateExperimentsSettings(config.ExperimentsSettingsUpdate{SteerForeground: &on}); err != nil {
+	off := false
+	if _, err := config.UpdateExperimentsSettings(config.ExperimentsSettingsUpdate{SteerForeground: &off}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := config.ReadExperimentsSettings()
-	if err != nil || !got.SteerForeground {
+	if err != nil || got.SteerForeground {
 		t.Fatalf("saved = %+v %v", got, err)
 	}
 	raw, _ := os.ReadFile(path)
-	if !strings.Contains(string(raw), "steer_foreground = true") {
+	if !strings.Contains(string(raw), "steer_foreground = false") {
 		t.Fatalf("config file = %s", raw)
 	}
 }

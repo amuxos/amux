@@ -432,3 +432,45 @@ func TestTurnProcessMentionControlsSeparateResultCard(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundReportOnlySkipsAlreadyDeliveredParentAnswer(t *testing.T) {
+	for _, mode := range []string{config.FeishuTurnProcessBubble, config.FeishuTurnProcessInline} {
+		t.Run(mode, func(t *testing.T) {
+			h := newPlaceholderHarnessWithMode(t, mode, false)
+			emit := func(id string, n uint64, src, input, answer string) {
+				h.emit(id, n, src, agentstream.TurnStarted{InputSummary: input})
+				h.emit(id, n, "agent", agentstream.ResultObserved{Text: answer})
+				h.emit(id, n, "agent", agentstream.TurnFinished{Terminal: agentstream.Terminal{Outcome: agentstream.OutcomeSuccess, Code: "completed"}})
+			}
+			emit("original", 1, "lark", "Check", "MT-BASE 391")
+			emit("report", 2, "subtask", "[后台任务完成] task_id=t1 status=succeeded parent_turn_id=original", "MT-BASE 391")
+			emit("other", 3, "subtask", "[后台任务完成] task_id=t2 status=succeeded parent_turn_id=original", "Another result")
+			waitLifecycleSignal(t, h.created)
+			waitLifecycleSignal(t, h.created)
+			if mode == config.FeishuTurnProcessInline {
+				waitLifecycleSignal(t, h.finished)
+				waitLifecycleSignal(t, h.finished)
+				// CardKit may include the complete answer at creation or update
+				// the same card afterwards, depending on the stream flush.
+				h.mu.Lock()
+				created := append([]string(nil), h.creates...)
+				h.mu.Unlock()
+				if len(created) != 2 {
+					t.Fatalf("created %d cards, want 2: %v", len(created), created)
+				}
+				for idx, expected := range []string{"MT-BASE 391", "Another result"} {
+					content := created[idx] + " " + strings.Join(h.cardOps(fmt.Sprintf("card-%d", idx+1)), " ")
+					if !strings.Contains(content, expected) || (idx == 1 && strings.Contains(content, "MT-BASE 391")) {
+						t.Fatalf("wrong result in card %d: %s", idx+1, content)
+					}
+				}
+			} else {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				if len(h.messages) != 2 || !strings.Contains(h.messages[0], "MT-BASE 391") || !strings.Contains(h.messages[1], "Another result") {
+					t.Fatalf("wrong results: %+v", h.messages)
+				}
+			}
+		})
+	}
+}

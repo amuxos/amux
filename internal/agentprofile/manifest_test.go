@@ -241,3 +241,20 @@ func writeManifest(t *testing.T, root, body string) {
 		t.Fatalf("write manifest: %v", err)
 	}
 }
+
+func TestCoordinatorManifestRoutingModes(t *testing.T) {
+	for _, mode := range []string{"auto", "preferred", "fixed", "unsupported"} {
+		root := t.TempDir()
+		writeManifest(t, root, `{"schema_version":"v2","pack_namespace":"team","profiles":{"expert":{"routing":{"mode":"`+mode+`"}}}}`)
+		p, ok, err := ResolvePackProfile(PackRegistry{Packs: map[string]Pack{"team": {Namespace: "team", MaterializedPath: root}}}, "team/expert")
+		if mode == "unsupported" {
+			if err == nil {
+				t.Fatal("invalid mode accepted")
+			}
+			continue
+		}
+		if err != nil || !ok || p.RoutingMode != mode {
+			t.Fatal(mode, p.RoutingMode, err)
+		}
+	}
+}

@@ -906,7 +906,7 @@ func (c *Client) handleRequest(ctx context.Context, sendFn func(*pb.TunnelMsg) e
 			return
 		}
 		sendResp(ids, "")
-	case pb.TaskMethodList:
+	case pb.TaskMethodList, pb.TaskMethodBackgroundList:
 		if c.taskSrv == nil {
 			sendResp(nil, errTaskUnavailable)
 			return
@@ -917,6 +917,10 @@ func (c *Client) handleRequest(ctx context.Context, sendFn func(*pb.TunnelMsg) e
 				sendResp(nil, err.Error())
 				return
 			}
+		}
+		if req.Method == pb.TaskMethodBackgroundList && r.BackgroundParentSessionId == "" {
+			sendResp(nil, "missing background parent")
+			return
 		}
 		resp, err := c.taskSrv.ListSubtasks(reqCtx, &r)
 		if err != nil {
@@ -993,6 +997,23 @@ func (c *Client) handleRequest(ctx context.Context, sendFn func(*pb.TunnelMsg) e
 			endMsg.Error = err.Error()
 		}
 		_ = sendFn(endMsg)
+
+	case pb.TaskMethodBackgroundSteer:
+		if c.taskSrv == nil {
+			sendResp(nil, errTaskUnavailable)
+			return
+		}
+		var r pb.UpdateBackgroundTaskRequest
+		if err := unmarshalTunnelPayload(req.Payload, &r); err != nil {
+			sendResp(nil, err.Error())
+			return
+		}
+		resp, err := c.taskSrv.UpdateBackgroundTask(reqCtx, &r)
+		if err != nil {
+			sendResp(nil, err.Error())
+			return
+		}
+		sendResp(resp, "")
 
 	case pb.TaskMethodInstanceSend:
 		if c.taskSrv == nil {

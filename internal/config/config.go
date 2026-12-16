@@ -633,13 +633,17 @@ func GetBridgeFeishuDocumentCommentsForProfile(profile string) BridgeFeishuDocum
 
 // FeishuSteerForegroundKey is the experimental switch that turns on busy-input
 // steering into the running turn and the foreground/background coordination
-// prompt for Feishu singleton and thread chats. Default off.
+// protocol for interactive sessions. Off unless explicitly enabled.
 const FeishuSteerForegroundKey = "bridge.feishu.experimental.steer_foreground"
 
 // GetBridgeFeishuSteerForeground reports the experimental steer/foreground
 // switch. Running bridges read it at startup.
 func GetBridgeFeishuSteerForeground() bool {
-	return viper.GetBool(FeishuSteerForegroundKey)
+	return steerForegroundFrom(viper.GetViper())
+}
+
+func steerForegroundFrom(v *viper.Viper) bool {
+	return v.GetBool(FeishuSteerForegroundKey)
 }
 
 // FeishuShowBackgroundTasksKey is the experimental switch that shows

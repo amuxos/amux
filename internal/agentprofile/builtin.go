@@ -26,6 +26,7 @@ const SourceLocal Source = "local"
 const SourcePack Source = "pack"
 
 type Profile struct {
+	RoutingMode        string
 	Namespace          string
 	Name               string
 	Revision           string
@@ -159,6 +160,11 @@ func (p Profile) PinnedRef() string {
 func Builtins() []Profile {
 	out := make([]Profile, 0, len(builtinProfiles))
 	for _, profile := range builtinProfiles {
+		// A launch shortcut is still resolvable by name but must not compete
+		// with the assistant whose content it inherits during discovery.
+		if _, ok := BuiltinLaunchDefaults(profile); ok && profile.Extends != "" && BuiltinNamespace+"/"+profile.Extends == DefaultProfileRef {
+			continue
+		}
 		out = append(out, cloneProfile(profile))
 	}
 	return out

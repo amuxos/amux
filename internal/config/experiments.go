@@ -99,7 +99,7 @@ func experimentsSettingsFromConfig(raw map[string]any) (ExperimentsSettings, err
 		GroupSettingsEnabled:          v.GetBool("bridge.feishu.group_settings.enabled"),
 		GroupCollaborationOptIn:       v.GetBool(FeishuRequireGroupCollaborationOptInKey),
 		MemoryEnabled:                 v.GetBool("memory.enabled"),
-		SteerForeground:               v.GetBool(FeishuSteerForegroundKey),
+		SteerForeground:               steerForegroundFrom(v),
 		ShowBackgroundTasks:           v.GetBool(FeishuShowBackgroundTasksKey),
 		MentionTurnInitiator:          v.GetBool(FeishuMentionTurnInitiatorKey),
 		TurnProcessMode:               NormalizeFeishuTurnProcessMode(v.GetString(FeishuTurnProcessModeKey)),

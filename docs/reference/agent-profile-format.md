@@ -24,6 +24,7 @@ paths escaping the Pack fail validation.
 
 | Field | Meaning |
 | --- | --- |
+| `routing.mode` | Optional field on a v2 manifest entry. Use `auto` for automatic selection, `preferred` to prefer this expert, or `fixed` to restrict new assignments to this expert. Existing assignments keep their instance. The general assistant defaults to `auto`, other profiles to `preferred`. |
 | `description` | Human-readable purpose, including built-in profiles. |
 | `instructions` | Ordered paths to instruction files. |
 | `skills` | Names of skills shipped by the Pack. |

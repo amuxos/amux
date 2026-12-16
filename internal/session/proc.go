@@ -27,7 +27,28 @@ type InputPart struct {
 }
 
 type UserInput struct {
-	Parts []InputPart
+	// Coordinate is installed only by the trusted Runtime submission boundary.
+	// The dispatch-only suffix must not leak into queue, replay or timeline text.
+	Coordinate func(context.Context, string) string `json:"-"`
+	Parts      []InputPart
+}
+
+func (i UserInput) forTurn(ctx context.Context, id string) UserInput {
+	if i.Coordinate == nil {
+		return i
+	}
+	suffix := i.Coordinate(ctx, id)
+	i.Coordinate = nil
+	if suffix != "" {
+		i.Parts = append([]InputPart(nil), i.Parts...)
+		for k := range i.Parts {
+			if i.Parts[k].Image == nil {
+				i.Parts[k].Text += "\n\n" + suffix
+				break
+			}
+		}
+	}
+	return i
 }
 
 func TextUserInput(text string) UserInput {

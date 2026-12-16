@@ -402,6 +402,7 @@ func runServer(cmd *cobra.Command, _ []string) error {
 		creds = newHubCredentialProvider(hubCfg.Addr, hubCfg.Token)
 	}
 	localSrv := &server{
+		coordinationAddr: hubCfg.Addr, coordinationToken: hubCfg.Token,
 		cleanupDB: db, cleanupTarget: runtimeCfg.ID,
 		mgr:                       mgr,
 		amuxletBin:                amuxletBin,
@@ -481,6 +482,7 @@ func runServer(cmd *cobra.Command, _ []string) error {
 	} else if len(reaped) > 0 {
 		fmt.Fprintf(os.Stderr, "runtime: reaped %d orphan child session(s)\n", len(reaped))
 	}
+	taskCtrl.archiveCancelledChildren(taskRunner)
 	taskSrv := newTaskServer(taskRunner, taskCtrl)
 	taskSrv.resolveParentTurn = localSrv.GetActiveTurn
 	taskSrv.resolveProfile = func(spec *task.Spec) error {

@@ -175,7 +175,7 @@ func TestBackendCreatePreservesOnlyAmuxSessionInitiator(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tasks.submitted.ParentSessionID != tc.parent || tasks.submitted.ParentTurnID != "" {
+			if tasks.submitted.NotifyParent == nil || *tasks.submitted.NotifyParent || tasks.submitted.ParentSessionID != tc.parent || tasks.submitted.ParentTurnID != "" {
 				t.Fatalf("spec = %+v", tasks.submitted)
 			}
 		})

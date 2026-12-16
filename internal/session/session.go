@@ -309,6 +309,17 @@ func (s *Session) ActiveTurnAuthorization() (string, TurnAuthorization, bool) {
 	return "", TurnAuthorization{}, false
 }
 
+// CoordinationTurn excludes a Turn whose interruption was accepted while
+// its terminal event is still in transit.
+func (s *Session) CoordinationTurn() (string, bool) {
+	s.turnMu.Lock()
+	defer s.turnMu.Unlock()
+	if s.canonicalTurn == nil || s.canonicalInterruptedTurn == s.canonicalTurn.Ref().ID {
+		return "", false
+	}
+	return s.canonicalTurn.Ref().ID, true
+}
+
 // revokeActiveTurnAuthorization removes privileged turn metadata as soon as
 // cancellation is accepted. The provider may emit its terminal frame later,
 // so the active Timeline turn remains while its authority is revoked.

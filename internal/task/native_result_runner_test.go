@@ -88,3 +88,20 @@ func TestRunnerEnvelopeOverridesNativeSummary(t *testing.T) {
 		t.Fatalf("envelope should override native summary, got %+v", final.Result)
 	}
 }
+
+func TestBackgroundExecutionGuidanceKeepsTaskAndEnvelopeSeparate(t *testing.T) {
+	s := Spec{Task: "original request", Mode: ModePersistent, ParentSessionID: "parent"}
+	for _, envelope := range []bool{true, false} {
+		got := executionPrompt(s, envelope)
+		if !strings.HasPrefix(got, s.Task+"\n\n<amux-background>") || !strings.Contains(got, "same process") || !strings.Contains(got, "等待同一进程") ||
+			!strings.Contains(got, "Do not call AskUserQuestion") || !strings.Contains(got, "返回主会话") ||
+			strings.Contains(got, "amux_task_result") != envelope || (envelope && !strings.HasSuffix(got, envelopeInstruction)) {
+			t.Fatal(got)
+		}
+	}
+	for _, other := range []Spec{{Mode: ModeEphemeral, ParentSessionID: "p", Task: "temp"}, {Mode: ModePersistent, Task: "standalone"}, {Mode: ModePersistent, ParentSessionID: "p", Task: "blocking", Blocking: true}} {
+		if got := executionPrompt(other, false); got != other.Task {
+			t.Fatalf("other task changed: %s", got)
+		}
+	}
+}

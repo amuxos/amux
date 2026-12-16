@@ -74,6 +74,17 @@ func (s *taskServer) GetSubtask(_ context.Context, req *pb.GetSubtaskRequest) (*
 }
 
 func (s *taskServer) ListSubtasks(ctx context.Context, req *pb.ListSubtasksRequest) (*pb.ListSubtasksResponse, error) {
+	if parent := req.GetBackgroundParentSessionId(); parent != "" {
+		rows, err := s.runner.BackgroundRuns(ctx, parent)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "%v", err)
+		}
+		out := &pb.ListSubtasksResponse{}
+		for _, row := range rows {
+			out.TasksJson = append(out.TasksJson, mustJSON(row))
+		}
+		return out, nil
+	}
 	if since := req.GetStatisticsSinceUnix(); since > 0 {
 		rows, err := s.runner.StatisticsSince(ctx, time.Unix(since, 0))
 		if err != nil {
@@ -285,6 +296,11 @@ func (s *taskServer) DescribeAgentInstance(ctx context.Context, req *pb.Describe
 func (s *taskServer) CleanupAgentInstance(ctx context.Context, req *pb.CleanupAgentInstanceRequest) (*pb.CleanupAgentInstanceResponse, error) {
 	if s.ctrl == nil {
 		return nil, status.Error(codes.Unimplemented, "agent instances not available on this runtime")
+	}
+	if s.runner != nil && req.GetId() != "" {
+		if err := s.runner.CancelInstanceAndWait(ctx, req.Id); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.ctrl.CleanupInstance(ctx, req.Id); err != nil {
 		return nil, err

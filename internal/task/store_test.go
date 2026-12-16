@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,8 @@ func TestSQLStoreRoundTrip(t *testing.T) {
 		ParentTaskID:      "parent-task",
 		ParentTurnID:      "parent-turn",
 		TurnID:            "child-turn",
-		Mode:              ModeEphemeral,
+		Mode:              ModePersistent,
+		AgentInstanceID:   "agent-1",
 		AgentType:         "claude",
 		AgentProfile:      "team/reviewer",
 		TargetID:          "local",
@@ -75,7 +77,7 @@ func TestSQLStoreRoundTrip(t *testing.T) {
 	if got.AgentType != "claude" || got.AgentProfile != "team/reviewer" || got.Status != StatusSucceeded || got.WorkspacePolicy != WorkspaceGitWorktree {
 		t.Fatalf("mismatch: %+v", got)
 	}
-	if got.ParentTaskID != "parent-task" || got.ParentTurnID != "parent-turn" || got.TurnID != "child-turn" {
+	if got.AgentInstanceID != run.AgentInstanceID || got.ParentTaskID != "parent-task" || got.ParentTurnID != "parent-turn" || got.TurnID != "child-turn" {
 		t.Fatalf("turn provenance not round-tripped: %+v", got)
 	}
 	if got.Result == nil || got.Result.Summary != "done" || len(got.Result.ChangedFiles) != 1 {
@@ -203,5 +205,63 @@ func TestIDsByParentPagesOnlyRequestedSession(t *testing.T) {
 				t.Fatalf("next page %q: %v", next, err)
 			}
 		})
+	}
+}
+
+func TestBackgroundRunsSurviveUpgradeAndRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runtime.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSQLStore(db)
+	// Simulate a retained task on a database predating instance provenance.
+	if err := s.Save(&TaskRun{ID: "legacy", ParentSessionID: "p", Mode: ModePersistent, ChildSessionName: "instance-do-not-guess"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("ALTER TABLE tasks DROP COLUMN agent_instance_id"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = NewSQLStore(db)
+	if got, err := s.Get("legacy"); err != nil || got.AgentInstanceID != "" {
+		t.Fatalf("legacy=%+v err=%v", got, err)
+	}
+	for _, row := range []TaskRun{
+		{ID: "z", AgentInstanceID: "i", ParentSessionID: "p", Mode: ModePersistent, Task: "compare  pricing\nGH_TOKEN=secret", Status: StatusRunning},
+		{ID: "a", AgentInstanceID: "i", ParentSessionID: "p", Mode: ModePersistent, Task: strings.Repeat("需", 150), Status: StatusPending},
+		{ID: "other", AgentInstanceID: "j", ParentSessionID: "other", Mode: ModePersistent, Task: "other account"},
+		{ID: "temporary", ParentSessionID: "p", Mode: ModeEphemeral, Task: "one shot"},
+	} {
+		row.RequestedAt = time.Unix(12, 0)
+		if err := s.Save(&row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s = NewSQLStore(db)
+	rows, err := s.BackgroundRuns(t.Context(), "p")
+	if err != nil || len(rows) != 2 || rows[0].ID != "z" || rows[0].AgentInstanceID != "i" || rows[1].ID != "a" ||
+		rows[0].Preview != "compare pricing [REDACTED]" || len([]rune(rows[1].Preview)) != 121 {
+		t.Fatalf("projection=%+v err=%v", rows, err)
+	}
+	if run, err := s.Get("a"); err != nil || run.AgentInstanceID != "i" {
+		t.Fatalf("reopened=%+v err=%v", run, err)
+	}
+	if rows, err := s.BackgroundRuns(t.Context(), ""); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
 	}
 }
